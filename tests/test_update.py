@@ -252,13 +252,28 @@ class Update(unittest.TestCase):
             self.assertEqual(live.read_text(), 'before')
 
     def test_apply_preserves_client_state_and_disabled_subscription(self):
-        self.apply_fixture(replace_binary=False, block_ru=False)
+        output = self.apply_fixture(replace_binary=False, block_ru=False)
+        self.assertIn('Project: v1.2.2 (aaaaaaa) → v1.2.3 (fffffff) — Updated', output)
+        self.assertIn('Xray-core: 26.11.9 → 26.11.9 — No changes', output)
+        self.assertIn('Geodata: old → new-release — Updated', output)
+        self.assertIn('Update completed successfully.', output)
+
+    def test_summary_uses_short_sha_and_neutral_status_for_dev_without_changes(self):
+        output = self.apply_fixture(replace_binary=False, language='ru',
+                                    source_sha='c' * 40, target_sha='c' * 40,
+                                    old_manager_version='(dev)', manager_version='(dev)',
+                                    geodata_release='same-release', target_geodata='same-release')
+        self.assertIn('Проект: ccccccc → ccccccc — Без изменений', output)
+        self.assertIn('Xray-core: 26.11.9 → 26.11.9 — Без изменений', output)
+        self.assertIn('Геобазы: same-release → same-release — Без изменений', output)
+        self.assertIn('Обновление завершено успешно.', output)
 
     def test_apply_preserves_legacy_state_without_adding_a_ru_migration(self):
         self.apply_fixture(replace_binary=False, legacy=True)
 
     def test_apply_replaces_binary_only_after_archive_checksum_verification(self):
-        self.apply_fixture(replace_binary=True)
+        output = self.apply_fixture(replace_binary=True)
+        self.assertIn('Xray-core: old-version → 26.11.9 — Updated', output)
 
     def test_invalid_xray_candidate_does_not_mutate_installed_stack(self):
         self.apply_fixture(replace_binary=False, failure='xray')
@@ -269,8 +284,12 @@ class Update(unittest.TestCase):
     def test_manager_rollback_restores_previous_version(self):
         self.apply_fixture(replace_binary=False, failure='verify')
 
-    def apply_fixture(self, replace_binary, failure=None, block_ru=True, legacy=False):
-        from contextlib import ExitStack
+    def apply_fixture(self, replace_binary, failure=None, block_ru=True, legacy=False, language='en',
+                      source_sha='a' * 40, target_sha='f' * 40,
+                      old_manager_version='v1.2.2', manager_version='v1.2.3',
+                      geodata_release='old', target_geodata='new-release'):
+        from contextlib import ExitStack, redirect_stdout
+        from io import StringIO
         import hashlib
         from types import ModuleType, SimpleNamespace
         import zipfile
@@ -297,7 +316,7 @@ class Update(unittest.TestCase):
             (subroot / ('a' * 48)).chmod(0o755)
             stage = root / 'stage'
             stage.mkdir()
-            state = {'identity': 'xray-auto-lite', 'source_sha': 'old', 'geodata_release': 'old',
+            state = {'identity': 'xray-auto-lite', 'source_sha': source_sha, 'geodata_release': geodata_release,
                      'other': {'preserved': True}, 'profile': 'xhttp',
                      'clients': [{'name': 'on', 'uuid': 'a', 'enabled': True, 'subscription_token': 'a' * 48},
                                  {'name': 'off', 'uuid': 'b', 'enabled': False, 'subscription_token': 'b' * 48}],
@@ -305,7 +324,7 @@ class Update(unittest.TestCase):
                                'cover': {'template': 'A1', 'indices': [0, 0, 0, 0]}}}
             if not legacy:
                 state['block_ru'] = block_ru
-            (locations['MANAGER']).write_text('previous manager')
+            (locations['MANAGER']).write_text(f"MANAGER_VERSION='{old_manager_version}'\n")
             (locations['STATE'] / 'state.json').write_text(json.dumps(state))
             (locations['RUNTIME'] / 'config.json').write_text(json.dumps(xray_config(state)))
             for name in ('xray', 'geoip.dat', 'geosite.dat'):
@@ -327,8 +346,9 @@ class Update(unittest.TestCase):
                 stack.enter_context(patch.object(update, name, path))
             stack.enter_context(patch.object(clients, 'SUBSCRIPTION_ROOT', subroot))
             stack.enter_context(patch.object(update.os, 'chown', side_effect=lambda path, uid, gid: None))
-            stack.enter_context(patch.object(update, 'installed_version', return_value=
-                                'old-version' if replace_binary else update.VERSION.removeprefix('v')))
+            version = update.VERSION.removeprefix('v')
+            stack.enter_context(patch.object(update, 'installed_version', side_effect=(
+                'old-version' if replace_binary else version, version)))
             archive = root / 'fixture.zip'
             with zipfile.ZipFile(archive, 'w') as package:
                 for name in ('xray', 'geoip.dat', 'geosite.dat'):
@@ -341,7 +361,7 @@ class Update(unittest.TestCase):
             def geodata(payload):
                 for name in ('geoip.dat', 'geosite.dat'):
                     (payload / name).write_text('new ' + name)
-                return 'new-release'
+                return target_geodata
             stack.enter_context(patch.object(update, 'download_geodata', side_effect=geodata))
             stack.enter_context(patch.object(update, 'check_xray',
                                 side_effect=RuntimeError('invalid Xray candidate') if failure == 'xray' else None))
@@ -374,7 +394,7 @@ class Update(unittest.TestCase):
             stack.enter_context(patch.object(runtime.subprocess, 'run', side_effect=process))
             if failure and failure != 'verify':
                 with self.assertRaisesRegex(RuntimeError, 'invalid .* candidate'):
-                    update.update(source, 'f' * 40, 'en', stage)
+                    update.update(source, target_sha, language, stage)
                 self.assertEqual(json.loads((locations['STATE'] / 'state.json').read_text()), state)
                 for name in ('xray', 'geoip.dat', 'geosite.dat'):
                     self.assertEqual((locations['LIB'] / name).read_text(), 'old')
@@ -410,12 +430,14 @@ class Update(unittest.TestCase):
             try:
                 if failure == 'verify':
                     with self.assertRaisesRegex(RuntimeError, 'verification failure'):
-                        update.update(source, 'f' * 40, 'en', stage, 'v1.2.3')
-                    self.assertEqual(locations['MANAGER'].read_text(), 'previous manager')
+                        update.update(source, target_sha, language, stage, manager_version)
+                    self.assertEqual(locations['MANAGER'].read_text(), f"MANAGER_VERSION='{old_manager_version}'\n")
                     return
-                update.update(source, 'f' * 40, 'en', stage, 'v1.2.3')
+                output = StringIO()
+                with redirect_stdout(output):
+                    update.update(source, target_sha, language, stage, manager_version)
                 manager = locations['MANAGER'].read_text()
-                self.assertIn("MANAGER_VERSION='v1.2.3'", manager)
+                self.assertIn(f"MANAGER_VERSION='{manager_version}'", manager)
                 self.assertIn('PROJECT_REF="${XRAY_AUTO_REF:-latest}"', manager)
                 self.assertTrue(probes, 'subscription must be probed during publication')
             finally:
@@ -423,7 +445,7 @@ class Update(unittest.TestCase):
                 worker.join()
                 server.server_close()
             new_state = json.loads((locations['STATE'] / 'state.json').read_text())
-            expected = dict(state, source_sha='f' * 40, geodata_release='new-release')
+            expected = dict(state, source_sha=target_sha, geodata_release=target_geodata)
             self.assertEqual(new_state, expected)
             runtime_config = json.loads((locations['RUNTIME'] / 'config.json').read_text())
             self.assertEqual(runtime_config['routing']['rules'][0]['ip'],
@@ -434,3 +456,4 @@ class Update(unittest.TestCase):
             self.assertEqual((locations['LIB'] / 'geosite.dat').read_text(), 'new geosite.dat')
             self.assertEqual((locations['LIB'] / 'xray').read_text(), 'verified xray' if replace_binary else 'old')
             self.assertEqual(fetched.call_count, int(replace_binary))
+            return output.getvalue()

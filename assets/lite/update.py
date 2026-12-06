@@ -22,7 +22,7 @@ from install import (ARCHIVE, DEPLOY_HOOK, DownloadError, HOOK, LIB, MANAGER, NG
                      download, download_geodata, extract_xray, prepare_nginx, service_unit,
                      tmpfiles_content)
 from runtime import CommandError, RollbackUnverified, active, applying, check_xray, remove, run, systemctl, wait_xray
-from ui import error as ui_error, ok, step, title
+from ui import error as ui_error, muted, ok, step, title
 
 
 class UpdateError(RuntimeError):
@@ -91,6 +91,38 @@ def installed_version():
     return match.group(1) if result.returncode == 0 and match else None
 
 
+def installed_manager_version():
+    try:
+        source = MANAGER.read_text(errors='replace')
+    except OSError:
+        return '(dev)'
+    match = re.search(r"(?m)^MANAGER_VERSION='([^']+)'$", source)
+    return match.group(1) if match else '(dev)'
+
+
+def project_version(source_sha, manager_version):
+    short_sha = source_sha[:7] if isinstance(source_sha, str) and source_sha else '(unknown)'
+    return short_sha if manager_version == '(dev)' else f'{manager_version} ({short_sha})'
+
+
+def update_summary(language, before, after):
+    ru = language == 'ru'
+    title('ИТОГОВАЯ СВОДКА' if ru else 'UPDATE SUMMARY')
+    labels = (('Проект' if ru else 'Project', before[0], after[0]),
+              ('Xray-core', before[1], after[1]),
+              ('Геобазы' if ru else 'Geodata', before[2], after[2]))
+    for label, old, new in labels:
+        changed = old != new
+        status = ('Обновлено' if changed else 'Без изменений') if ru else (
+            'Updated' if changed else 'No changes')
+        line = f'{label}: {old or "(unknown)"} → {new or "(unknown)"} — {status}'
+        if changed:
+            ok(line)
+        else:
+            print(muted(f'  {line}'))
+    ok('Обновление завершено успешно.' if ru else 'Update completed successfully.')
+
+
 def verify_stack(state, before=None):
     services = ('nginx.service', SERVICE)
     for unit in services:
@@ -144,10 +176,14 @@ def update(source, sha, language, stage, manager_version='(dev)'):
     state = json.loads(state_file.read_text())
     if state.get('identity') != 'xray-auto-lite':
         raise UpdateError('state.json: identity is not xray-auto-lite')
+    previous_source_sha = state.get('source_sha')
+    previous_manager_version = installed_manager_version()
+    previous_xray_version = installed_version()
+    previous_geodata_release = state.get('geodata_release')
     payload = stage / 'payload'
     payload.mkdir()
     binary = LIB / 'xray'
-    if installed_version() != VERSION.removeprefix('v'):
+    if previous_xray_version != VERSION.removeprefix('v'):
         archive = stage / ARCHIVE
         download(f'https://github.com/XTLS/Xray-core/releases/download/{VERSION}/{ARCHIVE}', archive,
                  component='Xray archive')
@@ -239,7 +275,10 @@ def update(source, sha, language, stage, manager_version='(dev)'):
         state['source_sha'] = sha
         state['geodata_release'] = release
         save_state(state_file, state)
-    ok('SUCCESS: обновление завершено; стек проверен.' if ru else 'SUCCESS: update completed; the stack is healthy.')
+    update_summary(language,
+                   (project_version(previous_source_sha, previous_manager_version), previous_xray_version,
+                    previous_geodata_release),
+                   (project_version(sha, manager_version), installed_version(), release))
 
 
 def main():

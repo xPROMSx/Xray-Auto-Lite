@@ -134,8 +134,40 @@ class Foundation(unittest.TestCase):
             self.assertIn(header, result.stdout)
             self.assertIn(backup, result.stdout)
             self.assertIn(restore, result.stdout)
+            self.assertIn('3. List backups' if language == '1' else '3. Список резервных копий', result.stdout)
             self.assertIn('0. Back' if language == '1' else '0. Назад', result.stdout)
             self.assertNotIn('\x1b', result.stdout)
+
+    def test_backup_list_sorts_metadata_and_selects_number_filename_or_path(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            old = root / 'xray-auto-lite-old.tar.gz'
+            new = root / 'xray-auto-lite-new.tar.gz'
+            old.write_bytes(b'old')
+            new.write_bytes(b'newer')
+            os.utime(old, (1600000000, 1600000000))
+            os.utime(new, (1700000000, 1700000000))
+
+            for choice, selected in (('1', new), (old.name, old), (str(new), new)):
+                result = self.shell(
+                    'LITE_BACKUP_DIR="$1"; UI_INTERACTIVE=1; '
+                    'python3() { printf "archive contents must not be read\\n"; return 91; }; '
+                    'select_backup_archive && printf "SELECTED=%s\\n" "$BACKUP_ARCHIVE"',
+                    folder, input=choice + '\n')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f'SELECTED={selected}', result.stdout)
+                self.assertLess(result.stdout.index('xray-auto-lite-new.tar.gz'),
+                                result.stdout.index('xray-auto-lite-old.tar.gz'))
+                self.assertIn('2023-11-14 22:13 UTC', result.stdout)
+                self.assertIn('Size: 5 bytes', result.stdout)
+                self.assertNotIn('archive contents must not be read', result.stdout)
+                self.assertNotIn('\x1b', result.stdout)
+
+            russian = self.shell('LITE_BACKUP_DIR="$1"; UI_LANG=ru; UI_INTERACTIVE=1; backup_list', folder)
+            self.assertEqual(russian.returncode, 0, russian.stderr)
+            self.assertIn('СПИСОК РЕЗЕРВНЫХ КОПИЙ', russian.stdout)
+            self.assertIn('Размер: 5 байт', russian.stdout)
+            self.assertNotIn('\x1b', russian.stdout)
 
     def test_update_uses_shared_lock_and_selected_sha_without_menu_input(self):
         with tempfile.TemporaryDirectory() as folder:
