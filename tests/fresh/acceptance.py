@@ -311,7 +311,8 @@ def main():
             prompts = {label: len(re.findall(pattern, output)) for label, pattern in (
                 ('main menus', rb'(?m)^  MAIN MENU\r?$'), ('client menus', rb'CLIENT MANAGEMENT'),
                 ('menu prompts', rb'Select an option: '), ('client prompts', rb'Client number \(0: back\):'),
-                ('QR prompts', rb'QR number \(0: back\):'))}
+                ('QR prompts', rb'QR number \(0: back\):'), ('subscription sections', rb'SUBSCRIPTIONS'),
+                ('subscription labels', rb'(?:RAW|Xray JSON|Clash) subscription'))}
             raise RuntimeError(f'interactive installer: expected two equal groups of three subscription URLs; '
                                f'found {len(urls)}, first groups equal={same_sets}; '
                                f'safe UI counters={prompts}')
