@@ -366,8 +366,10 @@ def main():
                                'manager_menus': len(MAIN_MENU.findall(restored.stdout)),
                                'restore_headers': restored.stdout.count(b'RESTORE'),
                                'bytes': len(restored.stdout)}
-                    failures = re.findall(rb'(?m)^Backup/Restore failed: ([^\r\n]*)', restored.stdout)
+                    failures = [line[line.find(b'Backup/Restore failed'):].strip()
+                                for line in restored.stdout.splitlines() if b'Backup/Restore failed' in line]
                     for index, failure in enumerate(failures):
+                        failure = re.sub(rb'\x1b\[[0-9;]*m', b'', failure)
                         failure = re.sub(rb'vless://\S+|https?://\S+', b'<url>', failure)
                         failure = re.sub(rb'(?i)\b[0-9a-f]{48}\b|\b[0-9a-f-]{36}\b', b'<secret>', failure)
                         failure = re.sub(rb'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b', b'<ip>', failure)
