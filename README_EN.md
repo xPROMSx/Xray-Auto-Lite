@@ -79,6 +79,10 @@ The command downloads the latest published stable release. Installation requires
 
 After selecting your language, the main menu opens. For a fresh installation, select **1 - Install**.
 
+<p align="center">
+<img src="docs-site/assets/readme/menu-en.png" alt="XRAY AUTO LITE v1.1.0 main menu: install, clients, Telegram Web Proxy Manager, update and backup" width="512">
+</p>
+
 ### What does the installer ask?
 
 1. **Connection profile.** Choose REALITY, XHTTP or both. The first two options require one hostname; the third requires two distinct hostnames.

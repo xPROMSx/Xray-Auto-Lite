@@ -79,6 +79,10 @@ curl -fL https://github.com/xPROMSx/Xray-Auto-Lite/releases/latest/download/xray
 
 После выбора языка откроется главное меню. Для первой установки выберите **1 - Установить**.
 
+<p align="center">
+<img src="docs-site/assets/readme/menu-ru.png" alt="Главное меню XRAY AUTO LITE v1.1.0: установка, клиенты, Telegram Web Proxy Manager, обновление и резервное копирование" width="512">
+</p>
+
 ### Какие вопросы задаёт установщик?
 
 1. **Профиль подключения.** Выберите REALITY, XHTTP или оба подключения. Для первого и второго вариантов нужен один домен, для третьего - два разных домена.
