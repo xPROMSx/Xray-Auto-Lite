@@ -468,20 +468,8 @@ def install(source, sha, domains, language, stage, security=False, block_ru=True
     legacy = set() if restoring else legacy_nginx_paths()
     # nginx.org already has Stream built in. Retire only the distro's loader.
     loader = NGINX / 'modules-enabled/50-mod-stream.conf'
-    previous_state = None
-    if restoring and (STATE / 'state.json').is_file():
-        try:
-            previous_state = json.loads((STATE / 'state.json').read_text())
-        except (OSError, json.JSONDecodeError):
-            pass
-    rollback_check = None
-    if isinstance(previous_state, dict) and previous_state.get('identity') == 'xray-auto-lite':
-        from update import verify_stack
-        rollback_check = lambda before: verify_stack(previous_state, before)
     with applying(stage, [NGINX_MAIN, NGINX_HTTP, NGINX_STREAM, STATE, RUNTIME, LIB,
-                          WEB, SUBSCRIPTION_ROOT, UNIT, TMPFILES, HOOK, MANAGER, loader, *sorted(legacy)],
-                  verify_rollback=rollback_check,
-                  reload_rollback=(lambda: True) if rollback_check else None):
+                          WEB, SUBSCRIPTION_ROOT, UNIT, TMPFILES, HOOK, MANAGER, loader, *sorted(legacy)]):
         loader.unlink(missing_ok=True)
         for path in legacy:
             path.unlink()
