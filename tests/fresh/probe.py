@@ -684,7 +684,9 @@ def verify_update(profile, sha, mode):
                         file=sys.stderr)
                     raise AssertionError('Update rollback check failed')
             else:
-                assert b'SUCCESS' in output and b'FAILED' not in output
+                assert (b'Update completed successfully.' in output or
+                        'Обновление завершено успешно.'.encode() in output)
+                assert b'FAILED' not in output
             os.write(master, b'0\n')
             process.wait(timeout=10)
             assert process.returncode == 0
