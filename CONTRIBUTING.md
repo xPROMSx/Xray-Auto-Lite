@@ -42,3 +42,30 @@ For bugs: reproduce RED, minimal fix, same test GREEN, then applicable suite. Do
 After owner approval and acceptance on the exact current main SHA, run the manual Prepare Release workflow on main with a new stable `vMAJOR.MINOR.PATCH` version. It creates a tag and a draft release, builds the manager from that tagged commit, downloads both assets and verifies their bytes and checksum. Review the draft and publish it manually only with owner approval. The workflow refuses existing tags and releases. It does not publish the draft.
 
 The source manager resolves `latest` through the latest published stable GitHub release and pins all project files to the tag's commit. A release asset defaults to its embedded commit; `XRAY_AUTO_REF` can explicitly select `main`, a stable tag or an exact SHA. Installed managers default back to `latest` and display the selected release tag, or `(dev)` for main and SHA overrides. A missing or invalid latest release stops the operation without falling back to main.
+
+### Xray core updates
+
+Check Xray release runs twice daily (or by manual dispatch on main). It reads the
+latest published stable upstream release, uses the official linux-amd64 archive
+digest to update only the existing Xray version and SHA256, and opens a draft PR
+on `auto/xray-vMAJOR.MINOR.PATCH`. Equal/older versions do not start CI. An
+existing candidate is not overwritten or retested automatically after failure;
+review the result and rerun only when justified. The workflow explicitly
+dispatches LITE CI on the candidate branch, with its base SHA, so a PR created by
+the built-in token does not need a separate approval to start that CI run.
+The repository must allow GitHub Actions to create pull requests (one-time
+owner setting under Actions > General); no personal access token is required.
+GitHub can disable scheduled workflows after 60 days without repository activity;
+re-enable Check Xray release in Actions if that happens.
+
+All existing CI jobs run, including fresh installations with the candidate
+on all three profiles. If the pin increased against the base commit, the Both
+guest additionally installs and verifies the previous official core binary
+against the base digest, checks saved connections, then performs the normal
+manager Update and checks the new core version and saved connections after
+Update and reboot. This tests a real binary transition in the existing guest,
+not an installation of the previous LITE release or a real VPS acceptance.
+A failed candidate remains unmerged. The owner reviews the full CI on the
+candidate SHA, marks the draft ready, merges and prepares/publishes the next
+LITE patch release using the regular release and acceptance process. Neither
+the scheduled workflow nor CI creates a release or changes main.

@@ -10,6 +10,7 @@ SUITES = {
     'nonroot': (
         'test_foundation.Foundation',
         'test_release.Release',
+        'test_xray_pin.XrayPin',
         'test_connections.Connections',
         'test_lite_config.LiteConfig',
         'test_install_failures.InstallFailures',

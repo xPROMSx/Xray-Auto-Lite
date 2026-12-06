@@ -72,10 +72,10 @@ def validate(base, head, repo=Path('.'), max_commits=MAX_COMMITS):
 
 def main():
     event = os.environ.get('GITHUB_EVENT_NAME', '')
-    if event in ('push', 'workflow_dispatch'):
+    if event == 'push' or (event == 'workflow_dispatch' and not os.environ.get('PR_BASE_SHA')):
         print('GIT IDENTITY: SKIP — only PR-introduced commits are checked')
         return 0
-    if event != 'pull_request':
+    if event not in ('pull_request', 'workflow_dispatch'):
         print('GIT IDENTITY: FAIL — unsupported event', file=sys.stderr)
         return 1
     try:

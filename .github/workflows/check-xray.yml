@@ -1,0 +1,80 @@
+name: Check Xray release
+on:
+  schedule:
+    - cron: '23 4,16 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-xray-release
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    if: github.repository == 'xPROMSx/Xray-Auto-Lite' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_PROMPT_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Propose stable Xray update
+        run: |
+          set -euo pipefail
+          base=$(git rev-parse HEAD)
+          version=$(gh api repos/XTLS/Xray-core/releases/latest | python3 tools/xray_pin.py bump)
+          if [[ -z $version ]]; then
+            echo 'Xray is up to date; no CI required.'
+            exit 0
+          fi
+          branch="auto/xray-$version"
+          # A rejected or already reviewed candidate is never recreated.
+          pr=$(gh pr list --state all --head "$branch" --base main --json number,state --limit 1)
+          state=$(jq -r '.[0].state // ""' <<< "$pr")
+          if [[ -n $state && $state != OPEN ]]; then
+            echo "Xray $version already reviewed: $state"
+            exit 0
+          fi
+          existing=$(git ls-remote origin "refs/heads/$branch")
+          if [[ -z $existing ]]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$base"
+            git switch -c "$branch"
+            git config user.name xPROMSx
+            git config user.email 102687702+xPROMSx@users.noreply.github.com
+            git add assets/lite/install.py
+            git commit -m "Update Xray core to $version"
+            GITHUB_EVENT_NAME=pull_request PR_BASE_SHA="$base" PR_HEAD_SHA="$(git rev-parse HEAD)" python3 tests/ci_git_identity.py
+            git push origin "HEAD:refs/heads/$branch"
+            head=$(git rev-parse HEAD)
+          else
+            git fetch origin "refs/heads/$branch"
+            head=$(git rev-parse FETCH_HEAD)
+            base=$(git rev-parse "$head^")
+            # Only resume our exact two-line pin update, never run arbitrary branch code.
+            git diff --quiet "$base" "$head" -- . ':!assets/lite/install.py'
+            git show "$head:assets/lite/install.py" | cmp - assets/lite/install.py
+          fi
+          if [[ -z $state ]]; then
+            gh pr create --draft --base main --head "$branch" --title "Update Xray core to $version" \
+              --body "Stable upstream release: https://github.com/XTLS/Xray-core/releases/tag/$version
+
+          Changes only the pinned Xray version and SHA256. Full LITE CI runs on the candidate, including a real core-version transition in Both. Review results before merging; prepare and publish the next LITE patch release manually."
+          fi
+          # GITHUB_TOKEN-created PRs can require workflow approval. Explicit dispatch
+          # starts the same full CI on the candidate SHA without a personal token.
+          runs=$(gh run list --workflow ci.yml --branch "$branch" --commit "$head" --event workflow_dispatch --limit 1 --json databaseId --jq length)
+          if [[ $runs == 0 ]]; then
+            gh workflow run ci.yml --ref "$branch" -f "base_sha=$base"
+          else
+            echo "CI already requested for $head; inspect its result."
+          fi
