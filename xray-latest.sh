@@ -344,6 +344,7 @@ restore_stack() (
         archive=/var/backups/xray-auto-lite/$archive
     fi
     acquire_stack_lock || return
+    umask 022
     if ! command -v curl >/dev/null || ! command -v python3 >/dev/null ||
         [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
         printf 'LITE phase: bootstrap APT\n'

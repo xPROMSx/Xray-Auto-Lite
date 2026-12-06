@@ -359,37 +359,7 @@ def main():
                                           restore_session, timeout=1200)
                 if restored.returncode or b'Restore completed.' not in restored.stdout:
                     (WORK / 'restore.private.log').write_bytes(restored.stdout)
-                    phases = [value.decode('ascii') for value in re.findall(
-                        rb'(?m)^LITE phase: ([A-Za-z0-9 -]{1,48})\r?$', restored.stdout)]
-                    markers = {'completed': restored.stdout.count(b'Restore completed.'),
-                               'handled_errors': restored.stdout.count(b'Backup/Restore failed'),
-                               'manager_menus': len(MAIN_MENU.findall(restored.stdout)),
-                               'restore_headers': restored.stdout.count(b'RESTORE'),
-                               'bytes': len(restored.stdout)}
-                    failures = [line[line.find(b'Backup/Restore failed'):].strip()
-                                for line in restored.stdout.splitlines() if b'Backup/Restore failed' in line]
-                    for index, failure in enumerate(failures):
-                        failure = re.sub(rb'\x1b\[[0-9;]*m', b'', failure)
-                        failure = re.sub(rb'vless://\S+|https?://\S+', b'<url>', failure)
-                        failure = re.sub(rb'(?i)\b[0-9a-f]{48}\b|\b[0-9a-f-]{36}\b', b'<secret>', failure)
-                        failure = re.sub(rb'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b', b'<ip>', failure)
-                        failure = re.sub(rb'(?<![\w/-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?![\w.-])',
-                                         b'<host>', failure)
-                        failure = re.sub(rb'(?<!\w)/(?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+', b'<path>', failure)
-                        failures[index] = failure[:180]
-                    service = ssh('systemctl show xray-auto-lite.service -p ActiveState -p SubState '
-                                  '-p Result -p ExecMainCode -p ExecMainStatus').stdout
-                    service = re.findall(rb'(?m)^(?:ActiveState|SubState|Result|ExecMainCode|ExecMainStatus)=[A-Za-z0-9_-]+$',
-                                         service)
-                    journal = ssh('journalctl -u xray-auto-lite.service -n 40 --no-pager -o cat').stdout.lower()
-                    causes = {label: term in journal for label, term in (
-                        ('config', b'config'), ('listen', b'listen'), ('address-in-use', b'address already in use'),
-                        ('permission', b'permission denied'), ('missing-file', b'no such file'),
-                        ('asset', b'geoip.dat'), ('tls', b'tls'))}
-                    raise RuntimeError(f'Restore failed (SSH exit {restored.returncode}); '
-                                       f'safe output markers={markers}, phases={phases}, '
-                                       f'redacted errors={[value.decode("ascii", "replace") for value in failures]}, '
-                                       f'Xray service={service}, journal cause markers={causes}')
+                    raise RuntimeError(f'Restore failed (SSH exit {restored.returncode})')
                 require('python3 /root/lite/probe.py backup-restored',
                         'archived clients, links and subscriptions', timeout=120)
         with duration('Poweroff SSH'):
