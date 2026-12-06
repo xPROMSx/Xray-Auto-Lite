@@ -16,6 +16,7 @@ SUITES = {
         'test_install_failures.InstallFailures',
         'test_update.Update',
         'test_lite_security.LiteSecurity',
+        'test_backup.Backup',
         'test_git_identity.GitIdentity',
         'test_fresh_local.FreshLocalRunner',
         'test_cover_sites.CoverResources',

@@ -114,6 +114,7 @@ class Foundation(unittest.TestCase):
             self.assertIn(label, result.stdout)
             self.assertIn('3. Telegram Web Proxy Manager', result.stdout)
             self.assertIn(update, result.stdout)
+            self.assertIn('5. Backup and Restore' if choice == '1' else '5. Резервное копирование и восстановление', result.stdout)
         result = self.shell(
             'telegram_manager_action() { printf "TWPM selected\\n"; }; '
             'select_language && manager_menu', input='1\n3\n0\n')
@@ -122,6 +123,51 @@ class Foundation(unittest.TestCase):
         result = subprocess.run(['bash', str(SCRIPT), '-install', 'y'], capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 2)
         self.assertIn('Run the manager interactively', result.stderr)
+
+    def test_backup_restore_submenu_is_bilingual_and_honors_no_color(self):
+        for language, header, backup, restore in (
+                ('1', 'BACKUP AND RESTORE', 'Create backup', 'Restore from backup'),
+                ('2', 'РЕЗЕРВНОЕ КОПИРОВАНИЕ И ВОССТАНОВЛЕНИЕ', 'Создать резервную копию',
+                 'Восстановить из резервной копии')):
+            result = self.shell('select_language && backup_restore_menu', input=language + '\n0\n')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(header, result.stdout)
+            self.assertIn(backup, result.stdout)
+            self.assertIn(restore, result.stdout)
+            self.assertIn('3. List backups' if language == '1' else '3. Список резервных копий', result.stdout)
+            self.assertIn('0. Back' if language == '1' else '0. Назад', result.stdout)
+            self.assertNotIn('\x1b', result.stdout)
+
+    def test_backup_list_sorts_metadata_and_selects_number_filename_or_path(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            old = root / 'xray-auto-lite-old.tar.gz'
+            new = root / 'xray-auto-lite-new.tar.gz'
+            old.write_bytes(b'old')
+            new.write_bytes(b'newer')
+            os.utime(old, (1600000000, 1600000000))
+            os.utime(new, (1700000000, 1700000000))
+
+            for choice, selected in (('1', new), (old.name, old), (str(new), new)):
+                result = self.shell(
+                    'LITE_BACKUP_DIR="$1"; UI_INTERACTIVE=1; '
+                    'python3() { printf "archive contents must not be read\\n"; return 91; }; '
+                    'select_backup_archive && printf "SELECTED=%s\\n" "$BACKUP_ARCHIVE"',
+                    folder, input=choice + '\n')
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f'SELECTED={selected}', result.stdout)
+                self.assertLess(result.stdout.index('xray-auto-lite-new.tar.gz'),
+                                result.stdout.index('xray-auto-lite-old.tar.gz'))
+                self.assertIn('2023-11-14 22:13 UTC', result.stdout)
+                self.assertIn('Size: 5 bytes', result.stdout)
+                self.assertNotIn('archive contents must not be read', result.stdout)
+                self.assertNotIn('\x1b', result.stdout)
+
+            russian = self.shell('LITE_BACKUP_DIR="$1"; UI_LANG=ru; UI_INTERACTIVE=1; backup_list', folder)
+            self.assertEqual(russian.returncode, 0, russian.stderr)
+            self.assertIn('СПИСОК РЕЗЕРВНЫХ КОПИЙ', russian.stdout)
+            self.assertIn('Размер: 5 байт', russian.stdout)
+            self.assertNotIn('\x1b', russian.stdout)
 
     def test_update_uses_shared_lock_and_selected_sha_without_menu_input(self):
         with tempfile.TemporaryDirectory() as folder:

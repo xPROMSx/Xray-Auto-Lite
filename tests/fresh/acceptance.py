@@ -306,7 +306,20 @@ def main():
                                + (f'; Xray {suffix}' if suffix else ''))
         urls = re.findall(rb'https://[^\s]+/sub/[0-9a-f]{48}/(?:raw\.txt|xray\.json|clash\.yaml)', output)
         if len(urls) != 6 or urls[:3] != urls[3:]:
-            raise RuntimeError('interactive installer: subscription URLs missing or changed')
+            (WORK / 'installer.private.log').write_bytes(output)
+            same_sets = len(urls) >= 6 and urls[:3] == urls[3:6]
+            prompts = {label: len(re.findall(pattern, output)) for label, pattern in (
+                ('main menus', rb'(?m)^  MAIN MENU\r?$'), ('client menus', rb'CLIENT MANAGEMENT'),
+                ('menu prompts', rb'Select an option: '), ('client prompts', rb'Client number \(0: back\):'),
+                ('QR prompts', rb'QR number \(0: back\):'), ('subscription sections', rb'SUBSCRIPTIONS'),
+                ('subscription labels', rb'(?:RAW|Xray JSON|Clash) subscription'))}
+            raw_urls = re.findall(rb'https?://[^\s]+', output)
+            sub_tokens = [len(match) for match in re.findall(rb'/sub/([^/\s]*)/', output)]
+            raise RuntimeError(f'interactive installer: expected two equal groups of three subscription URLs; '
+                               f'found {len(urls)}, first groups equal={same_sets}; '
+                               f'safe UI counters={prompts}, raw URL count={len(raw_urls)}, '
+                               f'subscription path markers={output.count(b"/sub/")}, '
+                               f'subscription token lengths={sub_tokens}')
         print('interactive installer: PASS', flush=True)
         print(f'RU blocking choice: {block_ru}', flush=True)
         require("test \"$(stat -c '%a:%U:%G' /var/www)\" = 755:root:root && "
@@ -318,6 +331,37 @@ def main():
         with duration('Update and saved connections'):
             require(f'python3 /root/lite/probe.py update {profile} {sha} {mode}',
                     'update and saved connections', timeout=900)
+        if profile == 'both':
+            with duration('Backup and rejected damaged archive'):
+                result = require('python3 /usr/local/lib/xray-auto-lite/backup.py backup '
+                                 '/etc/xray-auto-lite/state.json en', 'Backup', timeout=60)
+                match = re.search(rb'Backup created: (/var/backups/xray-auto-lite/xray-auto-lite-[A-Za-z0-9T]+\.tar\.gz)', result)
+                if not match:
+                    raise RuntimeError('Backup did not report its archive path')
+                archive = match.group(1).decode('ascii')
+                require(f'python3 /root/lite/probe.py backup-add-temporary-client',
+                        'post-backup client change', timeout=120)
+                require('python3 /root/lite/probe.py damage-backup ' + shlex.quote(archive),
+                        'prepare damaged Backup', timeout=30)
+                damaged = archive + '.damaged'
+                damaged_session = b'\n'.join((b'1', b'5', b'2', damaged.encode(), b'y', b'0', b'0')) + b'\n'
+                bad = manager_session(ssh_args('umask 077; NO_COLOR=1 XRAY_AUTO_REF=' + shlex.quote(sha) +
+                                                ' bash /root/lite/xray-latest.sh', tty=True),
+                                      damaged_session, timeout=300)
+                if b'Backup/Restore failed' not in bad.stdout:
+                    raise RuntimeError('damaged Backup was not rejected by Restore')
+                require('python3 /root/lite/probe.py backup-unchanged',
+                        'damaged Backup leaves the running stack unchanged', timeout=60)
+            with duration('Restore archived connections'):
+                restore_session = b'\n'.join((b'1', b'5', b'2', archive.encode(), b'y', b'0', b'0')) + b'\n'
+                restored = manager_session(ssh_args('umask 077; NO_COLOR=1 XRAY_AUTO_REF=' + shlex.quote(sha) +
+                                                    ' bash /root/lite/xray-latest.sh', tty=True),
+                                          restore_session, timeout=1200)
+                if restored.returncode or b'Restore completed.' not in restored.stdout:
+                    (WORK / 'restore.private.log').write_bytes(restored.stdout)
+                    raise RuntimeError(f'Restore failed (SSH exit {restored.returncode})')
+                require('python3 /root/lite/probe.py backup-restored',
+                        'archived clients, links and subscriptions', timeout=120)
         with duration('Poweroff SSH'):
             ssh('systemctl poweroff')
         with duration('QEMU shutdown'):

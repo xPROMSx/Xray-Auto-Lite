@@ -684,7 +684,9 @@ def verify_update(profile, sha, mode):
                         file=sys.stderr)
                     raise AssertionError('Update rollback check failed')
             else:
-                assert b'SUCCESS' in output and b'FAILED' not in output
+                assert (b'Update completed successfully.' in output or
+                        'Обновление завершено успешно.'.encode() in output)
+                assert b'FAILED' not in output
             os.write(master, b'0\n')
             process.wait(timeout=10)
             assert process.returncode == 0
@@ -746,6 +748,68 @@ def verify_update(profile, sha, mode):
         for name, value in FOREIGN.items():
             assert Path(name).read_text() == value
         verify_twpm_sni_route()
+
+
+def backup_add_temporary_client():
+    sys.path.insert(0, '/usr/local/lib/xray-auto-lite')
+    import clients
+    state = json.loads(STATE.read_text())
+    expected = json.loads(Path('/root/lite/state-after-check.json').read_text())['state']
+    assert state == expected
+    client = clients.new_client('After backup', state['clients'])
+    state['clients'].append(client)
+    clients.apply_client(state, client)
+    before = Path('/root/lite/state-before-restore.json')
+    before.write_text(json.dumps(state))
+    before.chmod(0o600)
+    services = {unit: run('systemctl', 'show', '-p', 'InvocationID', '--value', unit).stdout.decode().strip()
+                for unit in ('xray-auto-lite.service', 'nginx.service')}
+    Path('/root/lite/services-before-bad-restore.json').write_text(json.dumps(services))
+
+
+def verify_backup_restored():
+    sys.path.insert(0, '/usr/local/lib/xray-auto-lite')
+    expected = json.loads(Path('/root/lite/state-after-check.json').read_text())['state']
+    state = json.loads(STATE.read_text())
+    state['geodata_release'] = expected['geodata_release']
+    assert state == expected
+    assert not any(client['name'] == 'After backup' for client in state['clients'])
+    root = Path('/var/www/xray-auto-lite-subscriptions')
+    for client in state['clients']:
+        directory = root / client['subscription_token']
+        assert directory.is_dir() == client['enabled']
+        if client['enabled']:
+            assert {item.name for item in directory.iterdir()} == {'raw.txt', 'xray.json', 'clash.yaml'}
+        else:
+            from urllib.error import HTTPError
+            from urllib.request import build_opener, ProxyHandler
+            from connections import subscription_urls
+            enabled_copy = dict(client, enabled=True)
+            for url in subscription_urls(state, enabled_copy).values():
+                try:
+                    build_opener(ProxyHandler({})).open(url, timeout=10)
+                except HTTPError as error:
+                    assert error.code == 404
+                else:
+                    raise AssertionError('disabled subscription was accessible after Restore')
+    roles = tuple(role for role in ('reality', 'xhttp') if role in state)
+    verify_saved_subscriptions(Path('/root/lite/state-after-check.json'), state, roles)
+
+
+def verify_backup_unchanged():
+    sys.path.insert(0, '/usr/local/lib/xray-auto-lite')
+    expected = json.loads(Path('/root/lite/state-before-restore.json').read_text())
+    assert json.loads(STATE.read_text()) == expected
+    assert run('systemctl', 'is-active', '--quiet', UNIT).returncode == 0
+    assert run('systemctl', 'is-active', '--quiet', 'nginx.service').returncode == 0
+    previous = json.loads(Path('/root/lite/services-before-bad-restore.json').read_text())
+    assert previous == {unit: run('systemctl', 'show', '-p', 'InvocationID', '--value', unit).stdout.decode().strip()
+                        for unit in previous}
+
+
+def damage_backup(path):
+    source = Path(path)
+    source.with_suffix(source.suffix + '.damaged').write_bytes(source.read_bytes()[:-24])
 
 
 def verify_reboot_routing(snapshot, roles, denied_uris=()):
@@ -1107,6 +1171,14 @@ if __name__ == '__main__':
         seed()
     elif sys.argv[1] == 'update':
         verify_update(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif sys.argv[1] == 'backup-add-temporary-client':
+        backup_add_temporary_client()
+    elif sys.argv[1] == 'backup-restored':
+        verify_backup_restored()
+    elif sys.argv[1] == 'backup-unchanged':
+        verify_backup_unchanged()
+    elif sys.argv[1] == 'damage-backup':
+        damage_backup(sys.argv[2])
     else:
         try:
             verify(sys.argv[2], sys.argv[3], sys.argv[4], reboot=sys.argv[1] == 'reboot')

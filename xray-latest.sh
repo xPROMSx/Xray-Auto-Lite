@@ -90,6 +90,7 @@ PROJECT_VERSION='(dev)'
 PROJECT_STABLE_TAG_PATTERN='v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'
 LITE_STATE_DIR=/etc/xray-auto-lite
 LITE_RUN_DIR=/run/xray-auto-lite
+LITE_BACKUP_DIR=/var/backups/xray-auto-lite
 GITHUB_RAW=
 
 pin_project_source() {
@@ -320,11 +321,114 @@ update_stack() (
     python3 "$stage/assets/lite/update.py" "$PROJECT_REF" "$UI_LANG" "$PROJECT_VERSION"
 )
 
+backup_list() {
+    local archive timestamp size entry number=0
+    local -a found=()
+    BACKUP_CHOICES=()
+    for archive in "$LITE_BACKUP_DIR"/*.tar.gz; do
+        [[ -f $archive && ! -L $archive ]] || continue
+        timestamp=$(stat -c %Y -- "$archive") || return 1
+        found+=("$timestamp"$'\t'"$archive")
+    done
+    if (( ${#found[@]} )); then
+        while IFS= read -r -d '' entry; do BACKUP_CHOICES+=("${entry#*$'\t'}"); done \
+            < <(printf '%s\0' "${found[@]}" | LC_ALL=C sort -z -t $'\t' -k1,1nr -k2r)
+    fi
+    ui_title "$(ui_text 'BACKUP LIST' 'СПИСОК РЕЗЕРВНЫХ КОПИЙ')"
+    ui_text '  Archives found: %d\n' '  Найдено архивов: %d\n' "${#BACKUP_CHOICES[@]}"
+    for archive in "${BACKUP_CHOICES[@]}"; do
+        number=$((number+1))
+        timestamp=$(stat -c %Y -- "$archive") || return 1
+        size=$(stat -c %s -- "$archive") || return 1
+        timestamp=$(date -u -d "@$timestamp" '+%Y-%m-%d %H:%M UTC') || return 1
+        printf '\n  [%d] %s\n' "$number" "$timestamp"
+        ui_text '      Size: %s bytes\n      Archive: %s\n' '      Размер: %s байт\n      Архив: %s\n' \
+            "$size" "${archive##*/}"
+    done
+    (( number )) || ui_text '  No backups found.\n' '  Резервные копии не найдены.\n'
+    ui_rule
+}
+
+select_backup_archive() {
+    local choice number
+    backup_list || return 1
+    ui_text '  Select an archive number, filename or absolute path (empty to cancel): ' \
+        '  Выберите номер, имя файла или абсолютный путь (пустой ввод — отмена): '
+    IFS= read -r choice || return 2
+    [[ -n $choice ]] || return 2
+    if [[ $choice =~ ^[0-9]+$ && ${#choice} -lt 8 ]]; then
+        number=$((10#$choice))
+        (( number > 0 && number <= ${#BACKUP_CHOICES[@]} )) || {
+            ui_text 'Invalid archive number.\n' 'Некорректный номер архива.\n'; return 1;
+        }
+        BACKUP_ARCHIVE=${BACKUP_CHOICES[number-1]}
+    elif [[ $choice == /* ]]; then
+        BACKUP_ARCHIVE=$choice
+    elif [[ $choice != */* && $choice != *'..'* ]]; then
+        BACKUP_ARCHIVE=$LITE_BACKUP_DIR/$choice
+    else
+        ui_text 'Enter an archive number, filename or absolute path.\n' \
+            'Укажите номер, имя файла или абсолютный путь.\n'
+        return 1
+    fi
+}
+
+backup_stack() (
+    acquire_stack_lock || return
+    if [[ ! -r $LITE_STATE_DIR/state.json ]]; then
+        ui_text 'XRAY AUTO LITE is not installed or state.json is missing.\n' 'XRAY AUTO LITE не установлен или отсутствует state.json.\n'
+        return 1
+    fi
+    python3 /usr/local/lib/xray-auto-lite/backup.py backup "$LITE_STATE_DIR/state.json" "$UI_LANG"
+)
+
+restore_stack() (
+    local archive stage selection=0
+    check_platform || return
+    select_backup_archive || selection=$?
+    case $selection in 2) return 0 ;; 1) return 1 ;; esac
+    archive=$BACKUP_ARCHIVE
+    acquire_stack_lock || return
+    umask 022
+    if ! command -v curl >/dev/null || ! command -v python3 >/dev/null ||
+        [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
+        printf 'LITE phase: bootstrap APT\n'
+        apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update &&
+            DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends \
+                ca-certificates curl python3 || return 1
+    fi
+    pin_project_source || return
+    stage=$(mktemp -d) || return
+    trap 'rm -rf -- "$stage"' EXIT
+    download_project_source "$stage" || return
+    python3 "$stage/assets/lite/backup.py" restore "$archive" "$UI_LANG" \
+        "--source-sha=$PROJECT_REF" "--manager-version=$PROJECT_VERSION"
+)
+
+backup_restore_menu() {
+    local choice
+    while true; do
+        ui_header "$(ui_text 'BACKUP AND RESTORE' 'РЕЗЕРВНОЕ КОПИРОВАНИЕ И ВОССТАНОВЛЕНИЕ')"
+        ui_text '\n  1. Create backup\n  2. Restore from backup\n  3. List backups\n' \
+            '\n  1. Создать резервную копию\n  2. Восстановить из резервной копии\n  3. Список резервных копий\n'
+        ui_back "$(ui_text '  0. Back' '  0. Назад')"
+        printf '\n'; ui_prompt
+        IFS= read -r choice || return 0
+        case "$choice" in
+            0) return 0 ;;
+            1) backup_stack || : ;;
+            2) restore_stack || : ;;
+            3) backup_list || : ;;
+            *) ui_text 'Invalid selection.\n' 'Неверный выбор.\n' ;;
+        esac
+    done
+}
+
 manager_menu() {
     local choice
     while true; do
         ui_header "$(ui_text 'MAIN MENU' 'ГЛАВНОЕ МЕНЮ')" 1
-        ui_text '\n  1. Install\n  2. Client management\n  3. Telegram Web Proxy Manager\n  4. Update\n' '\n  1. Установить\n  2. Управление клиентами\n  3. Telegram Web Proxy Manager\n  4. Обновление\n'
+        ui_text '\n  1. Install\n  2. Client management\n  3. Telegram Web Proxy Manager\n  4. Update\n  5. Backup and Restore\n' '\n  1. Установить\n  2. Управление клиентами\n  3. Telegram Web Proxy Manager\n  4. Обновление\n  5. Резервное копирование и восстановление\n'
         ui_back "$(ui_text '  0. Exit' '  0. Выход')"
         printf '\n'; ui_prompt
         IFS= read -r choice || return 0
@@ -334,6 +438,7 @@ manager_menu() {
             2) client_management || : ;;
             3) telegram_manager_action || : ;;
             4) update_stack || : ;;
+            5) backup_restore_menu ;;
             *) ui_text 'Invalid selection.\n' 'Неверный выбор.\n' ;;
         esac
     done

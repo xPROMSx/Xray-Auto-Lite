@@ -387,7 +387,7 @@ def tmpfiles_content(nginx_group):
     return f'd /run/xray-auto-lite-socket 2750 {WORKER} {nginx_group} -\n'
 
 
-def install(source, sha, domains, language, stage, security=False, block_ru=True, manager_version='(dev)'):
+def install(source, sha, domains, language, stage, security=False, block_ru=True, manager_version='(dev)', state=None):
     ru = language == 'ru'
     print('LITE phase: Xray archive', flush=True)
     title('УСТАНОВКА XRAY AUTO LITE' if ru else 'XRAY AUTO LITE INSTALLATION')
@@ -398,24 +398,36 @@ def install(source, sha, domains, language, stage, security=False, block_ru=True
     payload = stage / 'xray-payload'
     payload.mkdir()
     extract_xray(artifact, payload)
-    state = new_state(sha, domains, payload / 'xray', block_ru=block_ru)
+    restoring = state is not None
+    if restoring:
+        state['source_sha'] = sha
+        state['block_ru'] = state.get('block_ru', True)
+        state['enhanced_security'] = security
+    else:
+        state = new_state(sha, domains, payload / 'xray', block_ru=block_ru)
+        state['enhanced_security'] = security
     state['geodata_release'] = download_geodata(payload)
 
     tools = source / 'assets/cover-sites/tools'
     sys.path.insert(0, str(tools))
     from generate import CODES, generate, selection
     from check import check_site
-    import secrets
     covers = stage / 'covers'
     for role in domains:
-        code = secrets.choice(CODES)
-        indices = selection(code, None)
+        if restoring:
+            code = state[role]['cover']['template']
+            indices = selection(code, ':'.join(map(str, state[role]['cover']['indices'])))
+        else:
+            import secrets
+            code = secrets.choice(CODES)
+            indices = selection(code, None)
         generate(code, covers / role, indices)
         problems, _, _ = check_site(covers / role)
         if problems:
             raise RuntimeError(f'Cover validation for {role}: {problems[0]}')
-        state[role].update(cover={'template': code, 'indices': indices},
-                           certificate=certificate_name(state[role]['domain']))
+        state[role].setdefault('certificate', certificate_name(state[role]['domain']))
+        if not restoring:
+            state[role]['cover'] = {'template': code, 'indices': indices}
 
     state_file = stage / 'state.json'
     save_state(state_file, state)
@@ -425,7 +437,8 @@ def install(source, sha, domains, language, stage, security=False, block_ru=True
 
     apt('update')
     apt('install', '-y', '--no-install-recommends', *INSTALL_PACKAGES)
-    remove_legacy()
+    if not restoring:
+        remove_legacy()
     # dpkg may replace the distribution conffile when switching package vendors.
     nginx_source = NGINX_MAIN.read_text() if NGINX_MAIN.is_file() else None
     install_nginx(stage)
@@ -452,7 +465,7 @@ def install(source, sha, domains, language, stage, security=False, block_ru=True
     step('Подготовка ACME и установка стека' if ru else 'Prepare ACME and install the stack')
     print('LITE phase: ACME webroot', flush=True)
     ACME.mkdir(mode=0o755, parents=True, exist_ok=True)
-    legacy = legacy_nginx_paths()
+    legacy = set() if restoring else legacy_nginx_paths()
     # nginx.org already has Stream built in. Retire only the distro's loader.
     loader = NGINX / 'modules-enabled/50-mod-stream.conf'
     with applying(stage, [NGINX_MAIN, NGINX_HTTP, NGINX_STREAM, STATE, RUNTIME, LIB,
@@ -486,7 +499,7 @@ def install(source, sha, domains, language, stage, security=False, block_ru=True
         STATE.mkdir(mode=0o700, exist_ok=True)
         STATE.chmod(0o700)
         write(STATE / 'state.json', state_file.read_text(), 0o600)
-        for module in ('config.py', 'connections.py', 'runtime.py', 'clients.py', 'security.py', 'ui.py'):
+        for module in ('config.py', 'connections.py', 'runtime.py', 'clients.py', 'security.py', 'ui.py', 'backup.py'):
             write(LIB / module, (source / 'assets/lite' / module).read_text())
         initialize_subscriptions(state, grp.getgrnam(nginx_group).gr_gid)
         write(MANAGER, render((source / 'xray-latest.sh').read_text(), manager_version), 0o755)
@@ -500,16 +513,28 @@ def install(source, sha, domains, language, stage, security=False, block_ru=True
     else:
         print('Дополнительная безопасность не включена.' if language == 'ru' else
               'Enhanced Security was not selected.', flush=True)
-    default = state['clients'][0]
+    if restoring:
+        if not security_ok:
+            raise RuntimeError('Enhanced Security: one or more components failed; the proxy remains installed')
+        title('ВОССТАНОВЛЕНИЕ' if ru else 'RESTORE')
+        ok('Восстановление завершено.' if ru else 'Restore completed.')
+        print('Посмотрите подключения и подписки в разделе управления клиентами.' if ru else
+              'View connections and subscriptions in Client Management.')
+        return
     print()
-    title('ПОДКЛЮЧЕНИЯ' if ru else 'CONNECTIONS')
-    for role, uri in zip((role for role in ('reality', 'xhttp') if role in state), links(state, default)):
-        print('  VLESS REALITY Vision' if role == 'reality' else '  VLESS XHTTP + TLS')
-        print(f'  {uri}')
-    for name, url in subscription_urls(state, default).items():
-        label = {'raw.txt': 'RAW', 'xray.json': 'Xray JSON', 'clash.yaml': 'Clash'}.get(name, name)
-        print(f'  {label} subscription' if not ru else f'  Подписка {label}')
-        print(f'  {url}')
+    if state['clients']:
+        default = state['clients'][0]
+        title('ПОДКЛЮЧЕНИЯ' if ru else 'CONNECTIONS')
+        for role, uri in zip((role for role in ('reality', 'xhttp') if role in state), links(state, default)):
+            print('  VLESS REALITY Vision' if role == 'reality' else '  VLESS XHTTP + TLS')
+            print(f'  {uri}')
+        for name, url in subscription_urls(state, default).items():
+            label = {'raw.txt': 'RAW', 'xray.json': 'Xray JSON', 'clash.yaml': 'Clash'}.get(name, name)
+            print(f'  {label} subscription' if not ru else f'  Подписка {label}')
+            print(f'  {url}')
+    else:
+        title('ПОДКЛЮЧЕНИЯ' if ru else 'CONNECTIONS')
+        print('Список клиентов пуст.' if ru else 'The client list is empty.')
     if not security_ok:
         raise RuntimeError('Enhanced Security: one or more components failed; the proxy remains installed')
     ok('Установка завершена.' if ru else 'Installation completed.')
