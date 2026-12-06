@@ -17,6 +17,75 @@ import runtime as lite_runtime
 
 
 class InstallFailures(unittest.TestCase):
+    def test_restore_reuses_saved_state_without_creating_a_default_client(self):
+        from contextlib import ExitStack, nullcontext, redirect_stdout
+        from io import StringIO
+        from types import ModuleType, SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stage, source = root / 'stage', Path(__file__).resolve().parents[1]
+            stage.mkdir()
+            nginx = root / 'nginx'
+            nginx.mkdir()
+            main = nginx / 'nginx.conf'
+            main.write_text('user nginx;\n')
+            values = {'NGINX': nginx, 'NGINX_MAIN': main, 'NGINX_HTTP': nginx / 'http',
+                      'NGINX_STREAM': nginx / 'stream', 'STATE': root / 'state',
+                      'RUNTIME': root / 'runtime', 'UNIT': root / 'unit', 'TMPFILES': root / 'tmpfiles',
+                      'LIB': root / 'lib', 'WEB': root / 'web', 'ACME': root / 'acme',
+                      'HOOK': root / 'hook', 'MANAGER': root / 'manager',
+                      'SUBSCRIPTION_ROOT': root / 'subscriptions'}
+            state = {'identity': 'xray-auto-lite', 'source_sha': '0' * 40, 'profile': 'xhttp',
+                     'block_ru': False, 'enhanced_security': False, 'clients': [],
+                     'xhttp': {'domain': 'x.example.test', 'path': '/saved-path/',
+                               'certificate': 'kept-certificate',
+                               'cover': {'template': 'B2', 'indices': [1, 2, 3, 4]}}}
+            modules = {'generate': ModuleType('generate'), 'check': ModuleType('check')}
+            modules['generate'].CODES = ['A1', 'A2', 'A3', 'B1', 'B2', 'B3']
+            selected = []
+            modules['generate'].selection = lambda code, indices: selected.append((code, indices)) or indices
+            modules['generate'].generate = lambda _code, destination, _indices: destination.mkdir(parents=True)
+            modules['check'].check_site = lambda _path: ([], None, None)
+            output = StringIO()
+            subscriptions = None
+            contexts = [patch.multiple(install, **values),
+                        patch.object(install, 'new_state', side_effect=AssertionError('Restore generated new state')),
+                        patch.object(install, 'download'), patch.object(install, 'extract_xray'),
+                        patch.object(install, 'download_geodata', return_value='current-release'),
+                        patch.object(install, 'check_xray'), patch.object(install, 'apt'),
+                        patch.object(install, 'install_nginx'), patch.object(install, 'firewall', return_value=True),
+                        patch.object(install, 'apply_nginx'), patch.object(install, 'certificate'),
+                        patch.object(install, 'service_files'), patch.object(install, 'wait_xray'),
+                        patch.object(install, 'systemctl'), patch.object(install, 'initialize_subscriptions'),
+                        patch.object(install, 'legacy_nginx_paths', side_effect=AssertionError('Restore ran legacy cleanup')),
+                        patch.object(install, 'applying', return_value=nullcontext()),
+                        patch.object(install, 'active', return_value=False),
+                        patch.object(install.pwd, 'getpwnam', return_value=SimpleNamespace(pw_gid=123)),
+                        patch.object(install.grp, 'getgrnam', return_value=SimpleNamespace(gr_gid=123)),
+                        patch.object(install.os, 'chown'), patch.dict(sys.modules, modules),
+                        patch.object(install, 'links', side_effect=AssertionError('Restore printed client links')),
+                        patch.object(install, 'subscription_urls', side_effect=AssertionError('Restore printed subscriptions'))]
+            with ExitStack() as stack:
+                for context in contexts:
+                    result = stack.enter_context(context)
+                    if context is contexts[14]:
+                        subscriptions = result
+                stack.enter_context(redirect_stdout(output))
+                install.install(source, 'a' * 40, {'xhttp': 'x.example.test'}, 'en', stage,
+                                security=False, state=state)
+
+            saved = json.loads((values['STATE'] / 'state.json').read_text())
+            self.assertEqual(saved['clients'], [])
+            self.assertEqual(saved['source_sha'], 'a' * 40)
+            self.assertEqual(saved['geodata_release'], 'current-release')
+            self.assertIs(saved['enhanced_security'], False)
+            self.assertEqual(saved['xhttp']['cover'], {'template': 'B2', 'indices': [1, 2, 3, 4]})
+            self.assertEqual(saved['xhttp']['certificate'], 'kept-certificate')
+            self.assertEqual(selected, [('B2', [1, 2, 3, 4])])
+            self.assertIn('Restore completed.', output.getvalue())
+            subscriptions.assert_called_once()
+
     def test_apt_stage_is_english_in_default_language(self):
         from contextlib import redirect_stdout
         from io import StringIO
@@ -189,6 +258,8 @@ class InstallFailures(unittest.TestCase):
                 if security_ok:
                     install.install(source, 'a' * 40, {'xhttp': 'x.example.test'}, 'en', stage,
                                     security=selected, block_ru=block_ru, manager_version='v1.2.3')
+                    saved_state = json.loads((values['STATE'] / 'state.json').read_text())
+                    self.assertIs(saved_state['enhanced_security'], selected)
                     manager = values['MANAGER'].read_text()
                     self.assertIn("MANAGER_VERSION='v1.2.3'", manager)
                     self.assertIn('PROJECT_REF="${XRAY_AUTO_REF:-latest}"', manager)

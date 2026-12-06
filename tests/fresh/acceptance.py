@@ -318,6 +318,37 @@ def main():
         with duration('Update and saved connections'):
             require(f'python3 /root/lite/probe.py update {profile} {sha} {mode}',
                     'update and saved connections', timeout=900)
+        if profile == 'both':
+            with duration('Backup and rejected damaged archive'):
+                result = require('python3 /usr/local/lib/xray-auto-lite/backup.py backup '
+                                 '/etc/xray-auto-lite/state.json en', 'Backup', timeout=60)
+                match = re.search(rb'Backup created: (/var/backups/xray-auto-lite/xray-auto-lite-[A-Za-z0-9T]+\.tar\.gz)', result)
+                if not match:
+                    raise RuntimeError('Backup did not report its archive path')
+                archive = match.group(1).decode('ascii')
+                require(f'python3 /root/lite/probe.py backup-add-temporary-client',
+                        'post-backup client change', timeout=120)
+                require('python3 /root/lite/probe.py damage-backup ' + shlex.quote(archive),
+                        'prepare damaged Backup', timeout=30)
+                damaged = archive + '.damaged'
+                damaged_session = b'\n'.join((b'1', b'5', b'2', damaged.encode(), b'y', b'0', b'0')) + b'\n'
+                bad = manager_session(ssh_args('umask 077; NO_COLOR=1 XRAY_AUTO_REF=' + shlex.quote(sha) +
+                                                ' bash /root/lite/xray-latest.sh', tty=True),
+                                      damaged_session, timeout=300)
+                if bad.returncode == 0 or b'Backup/Restore failed' not in bad.stdout:
+                    raise RuntimeError('damaged Backup was not rejected by Restore')
+                require('python3 /root/lite/probe.py backup-unchanged',
+                        'damaged Backup leaves the running stack unchanged', timeout=60)
+            with duration('Restore archived connections'):
+                restore_session = b'\n'.join((b'1', b'5', b'2', archive.encode(), b'y', b'0', b'0')) + b'\n'
+                restored = manager_session(ssh_args('umask 077; NO_COLOR=1 XRAY_AUTO_REF=' + shlex.quote(sha) +
+                                                    ' bash /root/lite/xray-latest.sh', tty=True),
+                                          restore_session, timeout=1200)
+                if restored.returncode or b'Restore completed.' not in restored.stdout:
+                    (WORK / 'restore.private.log').write_bytes(restored.stdout)
+                    raise RuntimeError(f'Restore failed (SSH exit {restored.returncode})')
+                require('python3 /root/lite/probe.py backup-restored',
+                        'archived clients, links and subscriptions', timeout=120)
         with duration('Poweroff SSH'):
             ssh('systemctl poweroff')
         with duration('QEMU shutdown'):

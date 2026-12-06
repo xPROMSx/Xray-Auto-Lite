@@ -114,6 +114,7 @@ class Foundation(unittest.TestCase):
             self.assertIn(label, result.stdout)
             self.assertIn('3. Telegram Web Proxy Manager', result.stdout)
             self.assertIn(update, result.stdout)
+            self.assertIn('5. Backup and Restore' if choice == '1' else '5. Резервное копирование и восстановление', result.stdout)
         result = self.shell(
             'telegram_manager_action() { printf "TWPM selected\\n"; }; '
             'select_language && manager_menu', input='1\n3\n0\n')
@@ -122,6 +123,19 @@ class Foundation(unittest.TestCase):
         result = subprocess.run(['bash', str(SCRIPT), '-install', 'y'], capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 2)
         self.assertIn('Run the manager interactively', result.stderr)
+
+    def test_backup_restore_submenu_is_bilingual_and_honors_no_color(self):
+        for language, header, backup, restore in (
+                ('1', 'BACKUP AND RESTORE', 'Create backup', 'Restore from backup'),
+                ('2', 'РЕЗЕРВНОЕ КОПИРОВАНИЕ И ВОССТАНОВЛЕНИЕ', 'Создать резервную копию',
+                 'Восстановить из резервной копии')):
+            result = self.shell('select_language && backup_restore_menu', input=language + '\n0\n')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(header, result.stdout)
+            self.assertIn(backup, result.stdout)
+            self.assertIn(restore, result.stdout)
+            self.assertIn('0. Back' if language == '1' else '0. Назад', result.stdout)
+            self.assertNotIn('\x1b', result.stdout)
 
     def test_update_uses_shared_lock_and_selected_sha_without_menu_input(self):
         with tempfile.TemporaryDirectory() as folder:

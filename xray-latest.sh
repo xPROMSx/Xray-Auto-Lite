@@ -320,11 +320,67 @@ update_stack() (
     python3 "$stage/assets/lite/update.py" "$PROJECT_REF" "$UI_LANG" "$PROJECT_VERSION"
 )
 
+backup_stack() (
+    acquire_stack_lock || return
+    if [[ ! -r $LITE_STATE_DIR/state.json ]]; then
+        ui_text 'XRAY AUTO LITE is not installed or state.json is missing.\n' 'XRAY AUTO LITE не установлен или отсутствует state.json.\n'
+        return 1
+    fi
+    python3 /usr/local/lib/xray-auto-lite/backup.py backup "$LITE_STATE_DIR/state.json" "$UI_LANG"
+)
+
+restore_stack() (
+    local archive stage
+    check_platform || return
+    ui_title "$(ui_text 'BACKUP AND RESTORE' 'РЕЗЕРВНОЕ КОПИРОВАНИЕ И ВОССТАНОВЛЕНИЕ')"
+    ui_text '  Backup file path or filename: ' '  Путь к архиву или имя файла: '
+    IFS= read -r archive || return 1
+    [[ -n $archive ]] || return 1
+    if [[ $archive != /* ]]; then
+        if [[ $archive == */* || $archive == *'..'* ]]; then
+            ui_text 'Enter an absolute path or a filename from the backup directory.\n' 'Укажите абсолютный путь или имя файла из каталога резервных копий.\n'
+            return 1
+        fi
+        archive=/var/backups/xray-auto-lite/$archive
+    fi
+    acquire_stack_lock || return
+    if ! command -v curl >/dev/null || ! command -v python3 >/dev/null ||
+        [[ ! -s /etc/ssl/certs/ca-certificates.crt ]]; then
+        printf 'LITE phase: bootstrap APT\n'
+        apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update &&
+            DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends \
+                ca-certificates curl python3 || return 1
+    fi
+    pin_project_source || return
+    stage=$(mktemp -d) || return
+    trap 'rm -rf -- "$stage"' EXIT
+    download_project_source "$stage" || return
+    python3 "$stage/assets/lite/backup.py" restore "$archive" "$UI_LANG" \
+        "--source-sha=$PROJECT_REF" "--manager-version=$PROJECT_VERSION"
+)
+
+backup_restore_menu() {
+    local choice
+    while true; do
+        ui_header "$(ui_text 'BACKUP AND RESTORE' 'РЕЗЕРВНОЕ КОПИРОВАНИЕ И ВОССТАНОВЛЕНИЕ')"
+        ui_text '\n  1. Create backup\n  2. Restore from backup\n' '\n  1. Создать резервную копию\n  2. Восстановить из резервной копии\n'
+        ui_back "$(ui_text '  0. Back' '  0. Назад')"
+        printf '\n'; ui_prompt
+        IFS= read -r choice || return 0
+        case "$choice" in
+            0) return 0 ;;
+            1) backup_stack || : ;;
+            2) restore_stack || : ;;
+            *) ui_text 'Invalid selection.\n' 'Неверный выбор.\n' ;;
+        esac
+    done
+}
+
 manager_menu() {
     local choice
     while true; do
         ui_header "$(ui_text 'MAIN MENU' 'ГЛАВНОЕ МЕНЮ')" 1
-        ui_text '\n  1. Install\n  2. Client management\n  3. Telegram Web Proxy Manager\n  4. Update\n' '\n  1. Установить\n  2. Управление клиентами\n  3. Telegram Web Proxy Manager\n  4. Обновление\n'
+        ui_text '\n  1. Install\n  2. Client management\n  3. Telegram Web Proxy Manager\n  4. Update\n  5. Backup and Restore\n' '\n  1. Установить\n  2. Управление клиентами\n  3. Telegram Web Proxy Manager\n  4. Обновление\n  5. Резервное копирование и восстановление\n'
         ui_back "$(ui_text '  0. Exit' '  0. Выход')"
         printf '\n'; ui_prompt
         IFS= read -r choice || return 0
@@ -334,6 +390,7 @@ manager_menu() {
             2) client_management || : ;;
             3) telegram_manager_action || : ;;
             4) update_stack || : ;;
+            5) backup_restore_menu ;;
             *) ui_text 'Invalid selection.\n' 'Неверный выбор.\n' ;;
         esac
     done
