@@ -20,14 +20,14 @@ def valid_hostname(value):
     )
 
 
-def new_state(source_sha, domains, xray):
+def new_state(source_sha, domains, xray, block_ru=True):
     normalized = {role: value.lower() for role, value in domains.items()}
     for domain in normalized.values():
         if not valid_hostname(domain):
             raise ValueError(f'Invalid hostname: {domain}')
     if len(set(normalized.values())) != len(normalized):
         raise ValueError('REALITY and XHTTP hostnames must differ')
-    state = {'identity': 'xray-auto-lite', 'source_sha': source_sha,
+    state = {'identity': 'xray-auto-lite', 'source_sha': source_sha, 'block_ru': block_ru,
              'profile': '+'.join(normalized), 'clients': [{'name': 'Default',
              'uuid': str(uuid.uuid4()), 'enabled': True, 'subscription_token': secrets.token_hex(24)}]}
     if 'reality' in normalized:
@@ -123,7 +123,8 @@ def nginx_http(state, ipv6, tls):
 
 def xray_config(state):
     active_ids = [client['uuid'] for client in state['clients'] if client['enabled']]
-    blocked_ips = ['geoip:private', 'geoip:ru']
+    block_ru = state.get('block_ru', True)
+    blocked_ips = ['geoip:private'] + (['geoip:ru'] if block_ru else [])
     inbounds = []
     if 'reality' in state:
         reality = state['reality']
@@ -149,16 +150,18 @@ def xray_config(state):
                                'sockopt': {'trustedXForwardedFor': ['X-Forwarded-For']}},
             'sniffing': {'enabled': True, 'destOverride': ['http', 'tls', 'quic'], 'routeOnly': True},
         })
+    rules = [
+            {'type': 'field', 'ip': blocked_ips, 'outboundTag': 'blocked'},
+            {'type': 'field', 'protocol': ['bittorrent'], 'outboundTag': 'blocked'},
+        ]
+    if block_ru:
+        rules.append({'type': 'field', 'domain': ['geosite:category-ru', 'domain:ipify.org',
+            'domain:ifconfig.me', 'full:checkip.amazonaws.com', 'domain:ipapi.is',
+            'domain:iplocate.io', 'domain:ip.sb', 'domain:2gis.com'], 'outboundTag': 'blocked'})
     return {
         'log': {'access': 'none', 'loglevel': 'error'}, 'inbounds': inbounds,
         'outbounds': [{'tag': 'direct', 'protocol': 'freedom', 'settings': {'finalRules': [
                           {'action': 'block', 'ip': blocked_ips, 'delay': 0, 'logLevel': 'none'}]}},
                       {'tag': 'blocked', 'protocol': 'blackhole'}],
-        'routing': {'domainStrategy': 'AsIs', 'rules': [
-            {'type': 'field', 'ip': blocked_ips, 'outboundTag': 'blocked'},
-            {'type': 'field', 'protocol': ['bittorrent'], 'outboundTag': 'blocked'},
-            {'type': 'field', 'domain': ['geosite:category-ru', 'domain:ipify.org',
-                'domain:ifconfig.me', 'full:checkip.amazonaws.com', 'domain:ipapi.is',
-                'domain:iplocate.io', 'domain:ip.sb', 'domain:2gis.com'], 'outboundTag': 'blocked'},
-        ]},
+        'routing': {'domainStrategy': 'AsIs', 'rules': rules},
     }

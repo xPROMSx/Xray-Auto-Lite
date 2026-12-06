@@ -523,7 +523,9 @@ def transports(uris, roles, profiles, clash, state, urls):
                         host_override = ('-H', 'Host: allowed-route.lite.example') if target == '77.88.55.88' else ()
                         blocked = run(*curl[:-1], '--max-time', '5', *host_override,
                                       f'http://{target}:18081/short', check=False)
-                        assert blocked.returncode != 0, f'{target}: proxy did not block destination'
+                        should_block = target in ('127.0.0.1', 'private-route.lite.example') or state.get('block_ru', True)
+                        assert (blocked.returncode != 0) if should_block else (blocked.returncode == 0), \
+                            f'{target}: proxy result did not match RU blocking mode'
                         assert time.monotonic() - started < 5, f'{target}: unexpected blocking delay'
                     bittorrent_probe(curl)
                 with client(uri, role, wrong_uuid=True) as curl:
@@ -536,7 +538,15 @@ def transports(uris, roles, profiles, clash, state, urls):
                 lifecycle(uris, urls, state, roles)
                 with client(uris[0], roles[0]) as curl:
                     assert run(*curl[:-1], 'http://allowed-route.lite.example:18081/short').stdout == b'ok'
-                    assert run(*curl[:-1], 'http://yandex.ru:18081/short', check=False).returncode != 0
+                    russian = run(*curl[:-1], 'http://yandex.ru:18081/short', check=False)
+                    assert (russian.returncode != 0) if state.get('block_ru', True) else (russian.returncode == 0)
+                    assert run(*curl[:-1], 'http://127.0.0.1:18081/short', check=False).returncode != 0
+                    bittorrent_probe(curl)
+                client_state = json.loads(STATE.read_text())
+                assert client_state.get('block_ru', True) is state.get('block_ru', True)
+                client_config = json.loads(Path('/etc/xray-auto-lite-runtime/config.json').read_text())
+                assert client_config['routing']['rules'][0]['ip'] == ['geoip:private'] + (
+                    ['geoip:ru'] if state.get('block_ru', True) else [])
                 mihomo = '/root/lite/mihomo'
                 with mihomo_dns():
                     for node in clash['proxies']:
@@ -598,6 +608,7 @@ def seed_previous_xray(snapshot, roles):
 
 def verify_update(profile, sha, mode):
     roles = tuple(['reality', 'xhttp'] if profile == 'both' else [profile])
+    expected_block_ru = profile != 'both'
     snapshot = Path('/root/lite/state-after-check.json')
     saved = json.loads(snapshot.read_text())
     sys.path.insert(0, '/usr/local/lib/xray-auto-lite')
@@ -605,6 +616,7 @@ def verify_update(profile, sha, mode):
     verify_xray_version(expected)
     seed_previous_xray(snapshot, roles)
     before = json.loads(STATE.read_text())
+    assert before.get('block_ru', True) is expected_block_ru
     if profile == 'both':
         import clients
         extra = clients.new_client('Update disabled', before['clients'])
@@ -688,6 +700,10 @@ def verify_update(profile, sha, mode):
     assert state['source_sha'] == sha and state['geodata_release']
     assert {k: v for k, v in state.items() if k not in ('source_sha', 'geodata_release')} == {
         k: v for k, v in before.items() if k not in ('source_sha', 'geodata_release')}
+    runtime_config = json.loads(Path('/etc/xray-auto-lite-runtime/config.json').read_text())
+    expected_ips = ['geoip:private'] + (['geoip:ru'] if expected_block_ru else [])
+    assert runtime_config['routing']['rules'][0]['ip'] == expected_ips
+    assert runtime_config['outbounds'][0]['settings']['finalRules'][0]['ip'] == expected_ips
     assert geoip.read_bytes() != b'stale fixture' and geosite.read_bytes() != b'stale fixture'
     # If the release did not change, the original checked databases return exactly.
     if state['geodata_release'] == before['geodata_release']:
@@ -743,10 +759,14 @@ def verify_reboot_routing(snapshot, roles, denied_uris=()):
             self.wfile.write(b'ok')
 
     uris = json.loads(snapshot.read_text())['uris']
+    state = json.loads(STATE.read_text())
+    block_ru = state.get('block_ru', True)
     hosts = Path('/etc/hosts')
     previous = hosts.read_text()
     run('ip', 'addr', 'add', FIXTURE_IP + '/32', 'dev', 'lo')
-    hosts.write_text(previous + '\n' + FIXTURE_IP + ' allowed-route.lite.example yandex.ru\n')
+    run('ip', 'addr', 'add', '77.88.55.88/32', 'dev', 'lo')
+    hosts.write_text(previous + '\n' + FIXTURE_IP + ' allowed-route.lite.example yandex.ru\n'
+                     + '77.88.55.88 ru-ip-route.lite.example\n')
     try:
         with ThreadingHTTPServer(('0.0.0.0', 18081), Origin) as server:
             worker = threading.Thread(target=server.serve_forever, daemon=True)
@@ -756,7 +776,11 @@ def verify_reboot_routing(snapshot, roles, denied_uris=()):
                 for uri, role in zip(uris, roles, strict=True):
                     with client(uri, role) as curl:
                         assert run(*curl[:-1], 'http://allowed-route.lite.example:18081/').stdout == b'ok'
-                        assert run(*curl[:-1], 'http://yandex.ru:18081/', check=False).returncode != 0
+                        russian = run(*curl[:-1], 'http://yandex.ru:18081/', check=False)
+                        assert (russian.returncode != 0) if block_ru else (russian.returncode == 0)
+                        russian_ip = run(*curl[:-1], '-H', 'Host: allowed-route.lite.example',
+                                         'http://77.88.55.88:18081/', check=False)
+                        assert (russian_ip.returncode != 0) if block_ru else (russian_ip.returncode == 0)
                         assert run(*curl[:-1], 'http://127.0.0.1:18081/', check=False).returncode != 0
                 for uri, role in zip(denied_uris, roles):
                     with client(uri, role) as curl:
@@ -766,6 +790,7 @@ def verify_reboot_routing(snapshot, roles, denied_uris=()):
                 worker.join()
     finally:
         hosts.write_text(previous)
+        run('ip', 'addr', 'del', '77.88.55.88/32', 'dev', 'lo')
         run('ip', 'addr', 'del', FIXTURE_IP + '/32', 'dev', 'lo')
 
 
@@ -958,10 +983,23 @@ def verify_dns_tls_failure_rollback():
 
 def verify(profile, sha, mode, reboot):
     roles = tuple(['reality', 'xhttp'] if profile == 'both' else [profile])
+    expected_block_ru = profile != 'both'
     state = json.loads(STATE.read_text())
     assert state['identity'] == 'xray-auto-lite' and state['source_sha'] == sha
     assert set(state).intersection(('reality', 'xhttp')) == set(roles)
+    assert state.get('block_ru', True) is expected_block_ru
     assert STATE.stat().st_mode & 0o777 == 0o600 and STATE.stat().st_uid == 0
+    runtime_config = json.loads(Path('/etc/xray-auto-lite-runtime/config.json').read_text())
+    expected_ips = ['geoip:private'] + (['geoip:ru'] if expected_block_ru else [])
+    assert runtime_config['routing']['rules'][0]['ip'] == expected_ips
+    assert runtime_config['outbounds'][0]['settings']['finalRules'][0]['ip'] == expected_ips
+    if expected_block_ru:
+        assert runtime_config['routing']['rules'][2]['domain'] == [
+            'geosite:category-ru', 'domain:ipify.org', 'domain:ifconfig.me',
+            'full:checkip.amazonaws.com', 'domain:ipapi.is', 'domain:iplocate.io',
+            'domain:ip.sb', 'domain:2gis.com']
+    else:
+        assert len(runtime_config['routing']['rules']) == 2
     run('systemctl', 'is-enabled', UNIT, 'nginx.service', 'certbot.timer')
     run('systemctl', 'is-active', UNIT, 'nginx.service', 'certbot.timer')
     verify_security(reboot)

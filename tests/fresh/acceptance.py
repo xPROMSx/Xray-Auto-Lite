@@ -284,7 +284,8 @@ def main():
             'both': ('3', ['reality.lite.example', 'xhttp.lite.example']),
             'xhttp': ('2', ['xhttp.lite.example']),
         }[profile]
-        initial = ('\n'.join(['1', '1', choice, *names, 'Y']) + '\n').encode()
+        block_ru = 'N' if profile == 'both' else 'Y'
+        initial = ('\n'.join(['1', '1', choice, *names, block_ru, 'Y']) + '\n').encode()
         command = 'umask 077; NO_COLOR=1 XRAY_AUTO_REF=' + shlex.quote(sha) + ' bash /root/lite/xray-latest.sh'
         with duration('Installation and manager'):
             try:
@@ -307,6 +308,7 @@ def main():
         if len(urls) != 6 or urls[:3] != urls[3:]:
             raise RuntimeError('interactive installer: subscription URLs missing or changed')
         print('interactive installer: PASS', flush=True)
+        print(f'RU blocking choice: {block_ru}', flush=True)
         require("test \"$(stat -c '%a:%U:%G' /var/www)\" = 755:root:root && "
                 "test \"$(stat -c '%a:%U:%G' /var/www/xray-auto-lite-acme)\" = 755:root:root",
                 'public ACME webroot permissions')

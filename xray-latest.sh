@@ -243,7 +243,7 @@ telegram_manager_action() (
 )
 
 install_stack() (
-    local choice role name stage security
+    local choice role name stage security block_ru
     local -a roles=() domains=()
     check_platform || return
     ui_text '\nInstallation fully replaces the existing proxy stack.\n' '\nУстановка полностью заменяет существующий прокси-стек.\n'
@@ -262,6 +262,16 @@ install_stack() (
         ui_text '  %s hostname: ' '  Домен %s: ' "${role^^}"
         IFS= read -r name || return 1
         domains+=("--$role=$name")
+    done
+    while :; do
+        ui_text 'Block Russian IP addresses, domains and selected IP check services? [Y/n]: ' \
+                'Блокировать российские IP-адреса, домены и отдельные сервисы проверки IP? [Y/n]: '
+        IFS= read -r block_ru || return 1
+        case "$block_ru" in
+            ''|[Yy]) block_ru=yes; break ;;
+            [Nn]) block_ru=no; break ;;
+            *) ui_text 'Enter Y or N.\n' 'Введите Y или N.\n' ;;
+        esac
     done
     while :; do
         ui_text 'Enhance VPS security? [Y/n]: ' 'Усилить безопасность VPS? [Y/n]: '
@@ -289,7 +299,8 @@ install_stack() (
     stage=$(mktemp -d) || return
     trap 'rm -rf -- "$stage"' EXIT
     download_project_source "$stage" || return
-    python3 "$stage/assets/lite/install.py" "$PROJECT_REF" "$UI_LANG" "--manager-version=$PROJECT_VERSION" "--security=$security" "${domains[@]}"
+    python3 "$stage/assets/lite/install.py" "$PROJECT_REF" "$UI_LANG" "--manager-version=$PROJECT_VERSION" \
+        "--block-ru=$block_ru" "--security=$security" "${domains[@]}"
 )
 
 update_stack() (

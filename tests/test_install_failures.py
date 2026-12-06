@@ -97,10 +97,11 @@ class InstallFailures(unittest.TestCase):
     def test_installer_emits_safe_download_failure_fields(self):
         error = install.DownloadError('Xray archive', 22, 503)
         stderr = io.StringIO()
-        argv = ['install.py', 'a' * 40, 'en', '--security', 'no', '--xhttp', 'x.example.test']
-        with patch.object(sys, 'argv', argv), patch.object(install, 'install', side_effect=error), \
+        argv = ['install.py', 'a' * 40, 'en', '--security', 'no', '--block-ru', 'no', '--xhttp', 'x.example.test']
+        with patch.object(sys, 'argv', argv), patch.object(install, 'install', side_effect=error) as call, \
              redirect_stderr(stderr):
             self.assertEqual(install.main(), 1)
+        self.assertIs(call.call_args.kwargs['block_ru'], False)
         line = next(line for line in stderr.getvalue().splitlines() if line.startswith('LITE failure: '))
         failure = json.loads(line.removeprefix('LITE failure: '))
         self.assertEqual(failure['download'], {
@@ -144,8 +145,8 @@ class InstallFailures(unittest.TestCase):
         import security
 
         source = Path(install.__file__).resolve().parents[2]
-        for selected, security_ok in ((False, True), (True, True), (True, False)):
-            with self.subTest(selected=selected, security_ok=security_ok), tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        for selected, security_ok, block_ru in ((False, True, True), (True, True, False), (True, False, True)):
+            with self.subTest(selected=selected, security_ok=security_ok, block_ru=block_ru), tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
                 root = Path(tmp)
                 stage = root / 'stage'
                 stage.mkdir()
@@ -166,7 +167,7 @@ class InstallFailures(unittest.TestCase):
                              'initialize_subscriptions'):
                     stack.enter_context(patch.object(install, name))
                 stack.enter_context(patch.object(install, 'download_geodata', return_value='release'))
-                stack.enter_context(patch.object(install, 'new_state', return_value={
+                new_state = stack.enter_context(patch.object(install, 'new_state', return_value={
                     'clients': [{'uuid': 'client', 'enabled': True}],
                     'xhttp': {'domain': 'x.example.test', 'path': '/endpoint/'}}))
                 stack.enter_context(patch.object(install, 'legacy_nginx_paths', return_value=set()))
@@ -186,16 +187,20 @@ class InstallFailures(unittest.TestCase):
                 check.check_site = lambda path: ([], None, None)
                 stack.enter_context(patch.dict(sys.modules, {'generate': generate, 'check': check}))
                 if security_ok:
-                    install.install(source, 'a' * 40, {'xhttp': 'x.example.test'}, 'en', stage, security=selected, manager_version='v1.2.3')
+                    install.install(source, 'a' * 40, {'xhttp': 'x.example.test'}, 'en', stage,
+                                    security=selected, block_ru=block_ru, manager_version='v1.2.3')
                     manager = values['MANAGER'].read_text()
                     self.assertIn("MANAGER_VERSION='v1.2.3'", manager)
                     self.assertIn('PROJECT_REF="${XRAY_AUTO_REF:-latest}"', manager)
                 else:
                     with self.assertRaisesRegex(RuntimeError, 'proxy remains installed'):
-                        install.install(source, 'a' * 40, {'xhttp': 'x.example.test'}, 'en', stage, security=selected)
+                        install.install(source, 'a' * 40, {'xhttp': 'x.example.test'}, 'en', stage,
+                                        security=selected, block_ru=block_ru)
                     self.assertTrue((values['RUNTIME'] / 'config.json').is_file())
                     self.assertTrue((values['STATE'] / 'state.json').is_file())
                 firewall.assert_called_once()
+                new_state.assert_called_once_with('a' * 40, {'xhttp': 'x.example.test'}, stage / 'xray-payload/xray',
+                                                  block_ru=block_ru)
                 self.assertEqual(configure.call_count, int(selected))
 
     def test_bad_geodata_stops_before_removing_previous_stack(self):
