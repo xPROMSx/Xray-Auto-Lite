@@ -46,8 +46,10 @@ The source manager resolves `latest` through the latest published stable GitHub 
 ### Xray core updates
 
 Check Xray release runs twice daily (or by manual dispatch on main). It reads the
-latest published stable upstream release, uses the official linux-amd64 archive
-digest to update only the existing Xray version and SHA256, and opens a draft PR
+published upstream releases (including pre-releases) and selects the highest
+numeric vMAJOR.MINOR.PATCH tag, ignoring drafts and nightly builds. It uses the
+official linux-amd64 archive digest to update only the existing Xray version
+and SHA256, and opens a draft PR
 on `auto/xray-vMAJOR.MINOR.PATCH`. Equal/older versions do not start CI. An
 existing candidate is not overwritten or retested automatically after failure;
 review the result and rerun only when justified. The workflow explicitly
@@ -67,5 +69,9 @@ Update and reboot. This tests a real binary transition in the existing guest,
 not an installation of the previous LITE release or a real VPS acceptance.
 A failed candidate remains unmerged. The owner reviews the full CI on the
 candidate SHA, marks the draft ready, merges and prepares/publishes the next
-LITE patch release using the regular release and acceptance process. Neither
-the scheduled workflow nor CI creates a release or changes main.
+LITE patch release manually. For a release whose only changes since the previous
+LITE release are the Xray version and SHA256, full hosted CI on the candidate SHA
+with a successful actual core-version transition, saved connections and reboot
+replaces separate clean-VPS acceptance. All other releases follow the regular
+acceptance process on main. Neither the scheduled workflow nor CI creates a
+release or changes main.

@@ -1,4 +1,4 @@
-"""Version automation accepts only newer stable releases with a verified asset identity."""
+"""Version automation accepts newer published numeric releases with a verified asset identity."""
 import copy
 import json
 import os
@@ -22,7 +22,7 @@ class XrayPin(unittest.TestCase):
     }
 
     def test_newer_release_changes_only_the_two_pins(self):
-        pin = xray_pin.candidate(self.source, self.release)
+        pin = xray_pin.candidate(self.source, [self.release])
         self.assertEqual(pin, {'version': 'v26.10.1', 'sha256': 'b' * 64})
         updated = xray_pin.replace_pin(self.source, pin)
         self.assertEqual(updated, self.source.replace('v26.9.9', 'v26.10.1').replace('a' * 64, 'b' * 64))
@@ -30,14 +30,23 @@ class XrayPin(unittest.TestCase):
 
     def test_same_or_older_version_never_requests_ci(self):
         for tag in ('v26.9.9', 'v26.8.29'):
-            self.assertIsNone(xray_pin.candidate(self.source, {**self.release, 'tag_name': tag}))
+            self.assertIsNone(xray_pin.candidate(self.source, [{**self.release, 'tag_name': tag}]))
         self.assertIsNone(xray_pin.previous_pin(self.source, self.source))
 
-    def test_draft_prerelease_and_bad_tag_are_rejected(self):
-        for change in ({'draft': True}, {'prerelease': True}, {'tag_name': 'v26.10.1-rc1'},
-                       {'tag_name': 'v26.10.1;echo invalid'}):
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                xray_pin.candidate(self.source, {**self.release, **change})
+    def test_newest_numeric_release_includes_prereleases(self):
+        releases = [
+            {**self.release, 'tag_name': 'v26.10.2', 'prerelease': True},
+            {**self.release, 'tag_name': 'v26.10.1'},
+            {**self.release, 'tag_name': 'v26.9.30'},
+            {**self.release, 'tag_name': 'v26.10.10', 'prerelease': True},
+            {**self.release, 'tag_name': 'v27.1.1', 'draft': True},
+            {**self.release, 'tag_name': 'nightly'},
+            {**self.release, 'tag_name': 'v27.1.1-rc1'},
+            {**self.release, 'tag_name': 'v27.1.1;echo invalid'},
+        ]
+        self.assertEqual(xray_pin.candidate(self.source, releases),
+                         {'version': 'v26.10.10', 'sha256': 'b' * 64})
+        self.assertIsNone(xray_pin.candidate(self.source, releases[4:]))
 
     def test_missing_invalid_or_duplicate_archive_digest_cannot_change_pin(self):
         for change in ({'digest': None}, {'digest': 'sha256:' + 'f' * 63},
@@ -45,9 +54,9 @@ class XrayPin(unittest.TestCase):
             release = copy.deepcopy(self.release)
             release['assets'][0].update(change)
             with self.subTest(change=change), self.assertRaises(ValueError):
-                xray_pin.candidate(self.source, release)
+                xray_pin.candidate(self.source, [self.release, {**release, 'tag_name': 'v26.10.2'}])
         with self.assertRaises(ValueError):
-            xray_pin.candidate(self.source, {**self.release, 'assets': self.release['assets'] * 2})
+            xray_pin.candidate(self.source, [{**self.release, 'assets': self.release['assets'] * 2}])
 
     def test_workflow_creates_and_resumes_one_candidate_without_retesting(self):
         root = Path(__file__).resolve().parents[1]
@@ -86,8 +95,10 @@ from pathlib import Path
 args = sys.argv[1:]
 fixture = Path(os.environ['FIXTURE'])
 pr, run = fixture / 'pr', fixture / 'run'
-if args[:2] == ['api', 'repos/XTLS/Xray-core/releases/latest']:
-    print(os.environ['RELEASE'])
+if args == ['api', '--paginate', 'repos/XTLS/Xray-core/releases?per_page=100']:
+    release = json.loads(os.environ['RELEASE'])
+    print(json.dumps([{**release, 'tag_name': 'nightly'}, {**release, 'tag_name': 'v27.1.1', 'draft': True}]))
+    print(json.dumps([{**release, 'prerelease': True}]))
 elif args[0] == 'api' and args[1].endswith('/branches/main'):
     print(os.environ['BASE'])
 elif args[:2] == ['pr', 'list']:

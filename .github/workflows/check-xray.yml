@@ -28,11 +28,11 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Propose stable Xray update
+      - name: Propose Xray update
         run: |
           set -euo pipefail
           base=$(git rev-parse HEAD)
-          version=$(gh api repos/XTLS/Xray-core/releases/latest | python3 tools/xray_pin.py bump)
+          version=$(gh api --paginate 'repos/XTLS/Xray-core/releases?per_page=100' | jq -s 'add' | python3 tools/xray_pin.py bump)
           if [[ -z $version ]]; then
             echo 'Xray is up to date; no CI required.'
             exit 0
@@ -66,7 +66,7 @@ jobs:
           fi
           if [[ -z $state ]]; then
             gh pr create --draft --base main --head "$branch" --title "Update Xray core to $version" \
-              --body "Stable upstream release: https://github.com/XTLS/Xray-core/releases/tag/$version
+              --body "Upstream release: https://github.com/XTLS/Xray-core/releases/tag/$version
 
           Changes only the pinned Xray version and SHA256. Full LITE CI runs on the candidate, including a real core-version transition in Both. Review results before merging; prepare and publish the next LITE patch release manually."
           fi

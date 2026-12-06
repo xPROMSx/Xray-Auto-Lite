@@ -12,7 +12,7 @@ DIGEST = re.compile(r'[0-9a-f]{64}')
 def version_key(tag):
     match = VERSION.fullmatch(tag) if isinstance(tag, str) else None
     if not match:
-        raise ValueError('Expected a stable Xray version vMAJOR.MINOR.PATCH')
+        raise ValueError('Expected a numeric Xray version vMAJOR.MINOR.PATCH')
     return tuple(map(int, match.groups()))
 
 
@@ -25,11 +25,14 @@ def read_pin(source):
     return {'version': value('VERSION', VERSION), 'sha256': value('SHA256', DIGEST)}
 
 
-def candidate(source, release):
+def candidate(source, releases):
     pin = read_pin(source)
-    if release.get('draft') is not False or release.get('prerelease') is not False:
-        raise ValueError('Expected a published stable Xray release')
-    version = release.get('tag_name')
+    published = [release for release in releases
+                 if release.get('draft') is False and VERSION.fullmatch(release.get('tag_name', ''))]
+    if not published:
+        return None
+    release = max(published, key=lambda item: version_key(item['tag_name']))
+    version = release['tag_name']
     if version_key(version) <= version_key(pin['version']):
         return None
     assets = [asset for asset in release['assets'] if asset['name'] == 'Xray-linux-64.zip']
