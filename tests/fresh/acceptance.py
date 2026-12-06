@@ -308,8 +308,13 @@ def main():
         if len(urls) != 6 or urls[:3] != urls[3:]:
             (WORK / 'installer.private.log').write_bytes(output)
             same_sets = len(urls) >= 6 and urls[:3] == urls[3:6]
+            prompts = {label: len(re.findall(pattern, output)) for label, pattern in (
+                ('main menus', rb'(?m)^  MAIN MENU\r?$'), ('client menus', rb'CLIENT MANAGEMENT'),
+                ('menu prompts', rb'Select an option: '), ('client prompts', rb'Client number \(0: back\):'),
+                ('QR prompts', rb'QR number \(0: back\):'))}
             raise RuntimeError(f'interactive installer: expected two equal groups of three subscription URLs; '
-                               f'found {len(urls)}, first groups equal={same_sets}')
+                               f'found {len(urls)}, first groups equal={same_sets}; '
+                               f'safe UI counters={prompts}')
         print('interactive installer: PASS', flush=True)
         print(f'RU blocking choice: {block_ru}', flush=True)
         require("test \"$(stat -c '%a:%U:%G' /var/www)\" = 755:root:root && "
