@@ -366,8 +366,18 @@ def main():
                                'manager_menus': len(MAIN_MENU.findall(restored.stdout)),
                                'restore_headers': restored.stdout.count(b'RESTORE'),
                                'bytes': len(restored.stdout)}
+                    failures = re.findall(rb'(?m)^Backup/Restore failed: ([^\r\n]*)', restored.stdout)
+                    for index, failure in enumerate(failures):
+                        failure = re.sub(rb'vless://\S+|https?://\S+', b'<url>', failure)
+                        failure = re.sub(rb'(?i)\b[0-9a-f]{48}\b|\b[0-9a-f-]{36}\b', b'<secret>', failure)
+                        failure = re.sub(rb'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b', b'<ip>', failure)
+                        failure = re.sub(rb'(?<![\w/-])(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?![\w.-])',
+                                         b'<host>', failure)
+                        failure = re.sub(rb'(?<!\w)/(?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+', b'<path>', failure)
+                        failures[index] = failure[:180]
                     raise RuntimeError(f'Restore failed (SSH exit {restored.returncode}); '
-                                       f'safe output markers={markers}, phases={phases}')
+                                       f'safe output markers={markers}, phases={phases}, '
+                                       f'redacted errors={[value.decode("ascii", "replace") for value in failures]}')
                 require('python3 /root/lite/probe.py backup-restored',
                         'archived clients, links and subscriptions', timeout=120)
         with duration('Poweroff SSH'):
