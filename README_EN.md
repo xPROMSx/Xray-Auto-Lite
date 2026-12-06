@@ -22,7 +22,7 @@
 
 </div>
 
-**XRAY AUTO LITE** is a free, lightweight [Xray-core](https://github.com/XTLS/Xray-core) installer for running your own proxy server on a VPS. It uses Xray and Nginx without a web panel, database or Docker. Use one domain for REALITY or XHTTP, or two for both connections. The installer sets up VPS security, certificates and routing, and a terminal-based manager handles ongoing maintenance.
+**XRAY AUTO LITE** is a free, lightweight [Xray-core](https://github.com/XTLS/Xray-core) installer for running your own proxy server on a VPS. It uses Xray and Nginx without a web panel, database or Docker. Use one domain for REALITY or XHTTP, or two for both connections. The installer sets up VPS security, certificates and routing, and a terminal-based manager handles ongoing maintenance, client management, and backups.
 
 If you need a full-featured 3X-UI web panel, use [**3X-UI AUTO NGINX**](https://github.com/xPROMSx/3x-ui-auto-nginx).
 
@@ -40,7 +40,8 @@ If you need a full-featured 3X-UI web panel, use [**3X-UI AUTO NGINX**](https://
 - **Updates without reinstalling.** Get the latest manager, Xray-core and GeoIP / GeoSite databases while retaining settings, certificates and client data.
 - **Easy client management.** English and Russian terminal menus, VLESS links, QR codes, and RAW, JSON and Clash / Mihomo subscriptions.
 - **Modern Nginx Stable.** Native HTTP/2 reverse proxying, complete cover websites, and automatic Let's Encrypt certificate issuance and renewal.
-- **Preconfigured routing.** Blocks BitTorrent, access to private networks, and Russian IP addresses and domains according to the routing rules.
+- **Preconfigured routing.** Blocks BitTorrent and access to private networks. During installation, you can also choose to block Russian IP addresses, domains and selected IP-check services.
+- **Backup and restore.** A compact archive of settings, clients and keys lets you restore your proxy on the same VPS or another one running the same OS, version and architecture.
 - **Telegram Web Proxy Manager.** Run a separate Telegram proxy on the same VPS.
 
 The project is completely free, with no paid feature restrictions or mandatory subscriptions.
@@ -76,31 +77,47 @@ curl -fL https://github.com/xPROMSx/Xray-Auto-Lite/releases/latest/download/xray
 
 The command downloads the latest published stable release. Installation requires a stable version to be available in [Releases](https://github.com/xPROMSx/Xray-Auto-Lite/releases). If curl is not installed, run `apt-get update && apt-get install -y curl` first.
 
-Select **Install**, choose a connection profile, enter your hostnames and follow the manager's prompts. After installation, the manager displays the first client's links and subscriptions. QR codes are available under **Client management**.
+After selecting your language, the main menu opens. For a fresh installation, select **1 - Install**.
 
-To manage clients or reopen the manager, download the latest version using the same command:
+### What does the installer ask?
 
-```bash
-curl -fL https://github.com/xPROMSx/Xray-Auto-Lite/releases/latest/download/xray-latest.sh -o xray-latest.sh && bash xray-latest.sh
-```
+1. **Connection profile.** Choose REALITY, XHTTP or both. The first two options require one hostname; the third requires two distinct hostnames.
+2. **Hostnames.** Enter your configured hostnames without `https://` or a path. Their DNS records must point to your VPS for HTTPS certificate issuance to succeed.
+3. **Block Russian IP addresses, domains and selected IP check services? [Y/n]** The default is yes (Enter or Y). Recommended if Russian websites and apps should connect directly from your device instead of through an overseas VPS. If you need to access those resources through the proxy, choose N. These restrictions apply only to Xray client traffic.
+4. **Enhance VPS security? [Y/n]** We recommend keeping Y. The manager sets up SSH protection, automatic security updates, encrypted DNS queries and a swap file if needed.
+
+After installation, the manager displays the first client's links and subscriptions. Import a subscription into a compatible client app and test the connection.
+
+### Managing your installation
+
+- **2 - Client management:** create, enable, disable and delete clients; view links, subscriptions and QR codes.
+- **3 - Telegram Web Proxy Manager:** install and maintain a separate Telegram proxy on supported Ubuntu versions.
+- **4 - Update:** update the project, Xray core and geodata without reinstalling.
+- **5 - Backup and Restore:** create, list and restore backup archives.
+
+Download the latest manager using the [command above](#download-manager) whenever you start a new management session.
+
+[Detailed XRAY AUTO LITE installation and maintenance guide (Russian)](https://xpromsx.github.io/3x-ui-auto-nginx/guides/xray-auto-lite/)
 
 <a id="connection-profiles"></a>
 
 ## 🚀 Connection profiles
 
-| Profile | Hostnames | Connections |
+| Profile | Hostnames | When to choose it |
 | --- | --- | --- |
-| REALITY | 1 | VLESS RAW REALITY Vision |
-| XHTTP | 1 | VLESS XHTTP TLS (HTTP/2, stream-one) |
-| REALITY + XHTTP | 2 | Both connections |
+| 1. VLESS RAW REALITY Vision | 1 | A primary connection with broad client compatibility. |
+| 2. VLESS XHTTP TLS (HTTP/2, stream-one) | 1 | When you want XHTTP through Nginx and your client supports it. |
+| 3. Both connections | 2 | When you want two connection options on one VPS and the ability to switch between them. |
 
-In the combined profile, both connections share TCP port 443. Each client's subscription includes both connections. RAW, JSON and Clash / Mihomo formats are intended for compatible client apps.
+If you have two hostnames, we recommend the combined profile: both connections share TCP port 443. Each client's subscription includes both connections. RAW, JSON and Clash / Mihomo formats are intended for compatible client apps.
 
 <a id="security"></a>
 
 ## 🔐 Security
 
 Xray runs as a dedicated unprivileged user. Subscriptions are served over HTTPS and internal service ports remain private. Firewall configuration preserves existing SSH access.
+
+Private IP ranges and BitTorrent are blocked regardless of your choice about Russian resources. If enabled, the additional restriction blocks Russian IP addresses, domains and selected IP-check services. The rules cannot identify every Russian resource; configure routing in your client to access those resources directly.
 
 Enhanced security is offered during installation and enabled by default:
 
@@ -118,7 +135,6 @@ The installer deploys a complete website on each selected hostname and automatic
 Official Nginx Stable provides native HTTP/2 reverse proxying. No additional web servers are required.
 
 <a id="installation-vs-update"></a>
-<a id="backup-restore"></a>
 
 ## 🔄 Update
 
@@ -130,7 +146,22 @@ curl -fL https://github.com/xPROMSx/Xray-Auto-Lite/releases/latest/download/xray
 
 Select **4 - Update**. The manager downloads the latest stable version and updates Xray-core and the GeoIP / GeoSite databases, retaining settings, certificates and client data. No reinstallation is needed.
 
-Backup, restore, WARP and uninstall through the manager are planned for future releases.
+The update menu displays the previous and current versions of the project, Xray core and geodata. Geodata is refreshed even when the core version has not changed.
+
+<a id="backup-restore"></a>
+
+## 💾 Backup and restore
+
+Select **5 - Backup and Restore** to create an archive, view saved backups with their creation dates and sizes, or select an archive to restore.
+
+A backup contains connection settings, hostnames, clients, keys and subscription data. It excludes binaries, system packages, certificates and Telegram Web Proxy Manager data, keeping the archive compact.
+
+- **Create a backup:** keep a copy of the archive from `/var/backups/xray-auto-lite/` outside the VPS. It contains sensitive data, so do not publish it.
+- **Restore a backup:** use a VPS with the same OS, version and architecture. The original hostnames must point to the destination server. Upload the archive to it and select the restore option in the manager.
+- The manager installs the required components, regenerates configurations, subscriptions and cover websites, and obtains HTTPS certificates. Existing connection credentials are preserved.
+
+> [!WARNING]
+> Restoring a backup replaces the settings and clients of the current LITE installation. XRAY AUTO LITE and 3X-UI AUTO NGINX backup archives are not interchangeable.
 
 <a id="telemt-web-manager"></a>
 
@@ -142,11 +173,15 @@ XRAY AUTO LITE lets you install TWPM on the same VPS, sharing Nginx while using 
 
 ## 📚 VPS and 3x-ui guides
 
+- [XRAY AUTO LITE: installation and maintenance (Russian)](https://xpromsx.github.io/3x-ui-auto-nginx/guides/xray-auto-lite/)
+- [Choosing a connection protocol (Russian)](https://xpromsx.github.io/3x-ui-auto-nginx/guides/protocols/)
+- [Xray clients for Windows, Android, iOS and macOS (Russian)](https://xpromsx.github.io/3x-ui-auto-nginx/guides/clients/)
+- [VPS security (Russian)](https://xpromsx.github.io/3x-ui-auto-nginx/guides/security/)
 - [SSH key setup (Russian)](https://xpromsx.github.io/3x-ui-auto-nginx/guides/ssh-keys/)
 - [Adding an outbound connection (Russian)](https://xpromsx.github.io/3x-ui-auto-nginx/guides/import-reality/)
 - [3x-ui routing rules (Russian)](https://xpromsx.github.io/3x-ui-auto-nginx/guides/routing/)
 
-These are general VPS and 3x-ui guides, with examples from a different project. They are not LITE installation instructions.
+The 3x-ui guides cover a separate project. Use the dedicated LITE guide to install XRAY AUTO LITE.
 
 ## 🤝 Credits
 
