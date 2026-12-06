@@ -318,6 +318,7 @@ def main():
             raise RuntimeError(f'interactive installer: expected two equal groups of three subscription URLs; '
                                f'found {len(urls)}, first groups equal={same_sets}; '
                                f'safe UI counters={prompts}, raw URL count={len(raw_urls)}, '
+                               f'subscription path markers={output.count(b"/sub/")}, '
                                f'subscription token lengths={sub_tokens}')
         print('interactive installer: PASS', flush=True)
         print(f'RU blocking choice: {block_ru}', flush=True)
