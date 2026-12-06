@@ -60,12 +60,14 @@ def main():
         if pin:
             PIN.write_text(replace_pin(source, pin))
             print(pin['version'])
+    elif sys.argv[1:] == ['current']:
+        print(json.dumps(read_pin(source)))
     elif sys.argv[1:] == ['previous']:
         pin = previous_pin(source, sys.stdin.read())
         if pin:
             print(json.dumps(pin))
     else:
-        raise SystemExit('Usage: xray_pin.py bump|previous')
+        raise SystemExit('Usage: xray_pin.py bump|current|previous')
     return 0
 
 

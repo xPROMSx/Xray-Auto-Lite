@@ -138,3 +138,16 @@ else:
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('already reviewed: CLOSED', result.stdout)
             self.assertEqual(git(fixture, 'ls-remote', str(remote), 'refs/heads/main').split()[0], base)
+
+    def test_fresh_expected_pin_is_generated_from_source_not_installed_modules(self):
+        root = Path(__file__).resolve().parents[1]
+        expected = xray_pin.read_pin((root / xray_pin.PIN).read_text())
+        actual = json.loads(subprocess.check_output(
+            [sys.executable, str(root / 'tools/xray_pin.py'), 'current'], cwd=root))
+        self.assertEqual(actual, expected)
+        runner = (root / 'tests/fresh/run.sh').read_text()
+        probe = (root / 'tests/fresh/probe.py').read_text()
+        self.assertIn('python3 tools/xray_pin.py current > "$work/expected-xray.json"', runner)
+        self.assertIn('cp "$work/expected-xray.json" "$root/root/lite/expected-xray.json"', runner)
+        self.assertIn("Path('/root/lite/expected-xray.json')", probe)
+        self.assertNotIn('from install import VERSION', probe)

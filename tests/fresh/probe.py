@@ -561,6 +561,10 @@ def verify_saved_subscriptions(snapshot, state, roles):
     assert [base64.b64encode(payload).decode() for payload in data] == saved['payloads']
 
 
+def expected_xray_version():
+    return json.loads(Path('/root/lite/expected-xray.json').read_text())['version']
+
+
 def verify_xray_version(expected):
     # The output token is independent of installer state and must match the actual executable.
     assert run(XRAY, 'version').stdout.splitlines()[0].split()[1].decode() == expected.removeprefix('v')
@@ -597,8 +601,8 @@ def verify_update(profile, sha, mode):
     snapshot = Path('/root/lite/state-after-check.json')
     saved = json.loads(snapshot.read_text())
     sys.path.insert(0, '/usr/local/lib/xray-auto-lite')
-    from install import VERSION
-    verify_xray_version(VERSION)
+    expected = expected_xray_version()
+    verify_xray_version(expected)
     seed_previous_xray(snapshot, roles)
     before = json.loads(STATE.read_text())
     if profile == 'both':
@@ -679,7 +683,7 @@ def verify_update(profile, sha, mode):
             os.close(master)
 
     manager_update()
-    verify_xray_version(VERSION)
+    verify_xray_version(expected)
     state = json.loads(STATE.read_text())
     assert state['source_sha'] == sha and state['geodata_release']
     assert {k: v for k, v in state.items() if k not in ('source_sha', 'geodata_release')} == {
@@ -1001,9 +1005,7 @@ def verify(profile, sha, mode, reboot):
         tls(state[role]['domain'], h2=role == 'xhttp')
     snapshot = Path('/root/lite/state-after-check.json')
     if reboot:
-        sys.path.insert(0, '/usr/local/lib/xray-auto-lite')
-        from install import VERSION
-        verify_xray_version(VERSION)
+        verify_xray_version(expected_xray_version())
         verify_saved_subscriptions(snapshot, state, roles)
         verify_reboot_routing(snapshot, roles)
         return

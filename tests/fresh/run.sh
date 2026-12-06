@@ -140,6 +140,7 @@ if [[ $profile == both ]]; then
     chmod 0700 "$work/mihomo"
 fi
 
+python3 tools/xray_pin.py current > "$work/expected-xray.json"
 sudo bash -s -- "$work" "$workspace" "$version" "${LITE_LOCAL_SOURCE_DIR:-}" "$sha" "${LITE_PREVIOUS_XRAY:-}" <<'ROOT'
 set -euo pipefail
 work=$1 workspace=$2 version=$3 local_source=$4 sha=$5 previous_xray=$6
@@ -171,6 +172,7 @@ fi
 LOCAL_CURL
     chmod 0755 "$root/usr/local/bin/curl"
 fi
+cp "$work/expected-xray.json" "$root/root/lite/expected-xray.json"
 if [[ -s $previous_xray ]]; then cp "$previous_xray" "$root/root/lite/previous-xray.json"; fi
 if [[ -f $work/mihomo ]]; then cp "$work/mihomo" "$root/root/lite/mihomo"; fi
 install -d -m 0700 "$root/root/.ssh"
