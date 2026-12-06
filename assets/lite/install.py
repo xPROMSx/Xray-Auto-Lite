@@ -416,8 +416,7 @@ def install(source, sha, domains, language, stage, security=False, block_ru=True
     for role in domains:
         if restoring:
             code = state[role]['cover']['template']
-            indices = state[role]['cover']['indices']
-            selection(code, indices)
+            indices = selection(code, ':'.join(map(str, state[role]['cover']['indices'])))
         else:
             import secrets
             code = secrets.choice(CODES)

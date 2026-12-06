@@ -82,7 +82,7 @@ class InstallFailures(unittest.TestCase):
             self.assertIs(saved['enhanced_security'], False)
             self.assertEqual(saved['xhttp']['cover'], {'template': 'B2', 'indices': [1, 2, 3, 4]})
             self.assertEqual(saved['xhttp']['certificate'], 'kept-certificate')
-            self.assertEqual(selected, [('B2', [1, 2, 3, 4])])
+            self.assertEqual(selected, [('B2', '1:2:3:4')])
             self.assertIn('Restore completed.', output.getvalue())
             subscriptions.assert_called_once()
 

@@ -749,6 +749,7 @@ def verify_update(profile, sha, mode):
 
 
 def backup_add_temporary_client():
+    sys.path.insert(0, '/usr/local/lib/xray-auto-lite')
     import clients
     state = json.loads(STATE.read_text())
     expected = json.loads(Path('/root/lite/state-after-check.json').read_text())['state']
@@ -765,6 +766,7 @@ def backup_add_temporary_client():
 
 
 def verify_backup_restored():
+    sys.path.insert(0, '/usr/local/lib/xray-auto-lite')
     expected = json.loads(Path('/root/lite/state-after-check.json').read_text())['state']
     state = json.loads(STATE.read_text())
     state['geodata_release'] = expected['geodata_release']
@@ -780,7 +782,8 @@ def verify_backup_restored():
             from urllib.error import HTTPError
             from urllib.request import build_opener, ProxyHandler
             from connections import subscription_urls
-            for url in subscription_urls(state, client).values():
+            enabled_copy = dict(client, enabled=True)
+            for url in subscription_urls(state, enabled_copy).values():
                 try:
                     build_opener(ProxyHandler({})).open(url, timeout=10)
                 except HTTPError as error:
@@ -792,6 +795,7 @@ def verify_backup_restored():
 
 
 def verify_backup_unchanged():
+    sys.path.insert(0, '/usr/local/lib/xray-auto-lite')
     expected = json.loads(Path('/root/lite/state-before-restore.json').read_text())
     assert json.loads(STATE.read_text()) == expected
     assert run('systemctl', 'is-active', '--quiet', UNIT).returncode == 0

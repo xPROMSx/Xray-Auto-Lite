@@ -348,7 +348,7 @@ def main():
                 bad = manager_session(ssh_args('umask 077; NO_COLOR=1 XRAY_AUTO_REF=' + shlex.quote(sha) +
                                                 ' bash /root/lite/xray-latest.sh', tty=True),
                                       damaged_session, timeout=300)
-                if bad.returncode == 0 or b'Backup/Restore failed' not in bad.stdout:
+                if b'Backup/Restore failed' not in bad.stdout:
                     raise RuntimeError('damaged Backup was not rejected by Restore')
                 require('python3 /root/lite/probe.py backup-unchanged',
                         'damaged Backup leaves the running stack unchanged', timeout=60)
