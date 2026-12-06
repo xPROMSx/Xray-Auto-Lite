@@ -359,7 +359,15 @@ def main():
                                           restore_session, timeout=1200)
                 if restored.returncode or b'Restore completed.' not in restored.stdout:
                     (WORK / 'restore.private.log').write_bytes(restored.stdout)
-                    raise RuntimeError(f'Restore failed (SSH exit {restored.returncode})')
+                    phases = [value.decode('ascii') for value in re.findall(
+                        rb'(?m)^LITE phase: ([A-Za-z0-9 -]{1,48})\r?$', restored.stdout)]
+                    markers = {'completed': restored.stdout.count(b'Restore completed.'),
+                               'handled_errors': restored.stdout.count(b'Backup/Restore failed'),
+                               'manager_menus': len(MAIN_MENU.findall(restored.stdout)),
+                               'restore_headers': restored.stdout.count(b'RESTORE'),
+                               'bytes': len(restored.stdout)}
+                    raise RuntimeError(f'Restore failed (SSH exit {restored.returncode}); '
+                                       f'safe output markers={markers}, phases={phases}')
                 require('python3 /root/lite/probe.py backup-restored',
                         'archived clients, links and subscriptions', timeout=120)
         with duration('Poweroff SSH'):

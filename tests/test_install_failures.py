@@ -17,7 +17,7 @@ import runtime as lite_runtime
 
 
 class InstallFailures(unittest.TestCase):
-    def test_restore_reuses_saved_state_without_creating_a_default_client(self):
+    def test_restore_uses_backup_state_when_current_state_is_corrupt(self):
         from contextlib import ExitStack, nullcontext, redirect_stdout
         from io import StringIO
         from types import ModuleType, SimpleNamespace
@@ -36,6 +36,8 @@ class InstallFailures(unittest.TestCase):
                       'LIB': root / 'lib', 'WEB': root / 'web', 'ACME': root / 'acme',
                       'HOOK': root / 'hook', 'MANAGER': root / 'manager',
                       'SUBSCRIPTION_ROOT': root / 'subscriptions'}
+            values['STATE'].mkdir()
+            (values['STATE'] / 'state.json').write_text('{corrupt')
             state = {'identity': 'xray-auto-lite', 'source_sha': '0' * 40, 'profile': 'xhttp',
                      'block_ru': False, 'enhanced_security': False, 'clients': [],
                      'xhttp': {'domain': 'x.example.test', 'path': '/saved-path/',

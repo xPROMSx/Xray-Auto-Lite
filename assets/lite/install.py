@@ -470,9 +470,12 @@ def install(source, sha, domains, language, stage, security=False, block_ru=True
     loader = NGINX / 'modules-enabled/50-mod-stream.conf'
     previous_state = None
     if restoring and (STATE / 'state.json').is_file():
-        previous_state = json.loads((STATE / 'state.json').read_text())
+        try:
+            previous_state = json.loads((STATE / 'state.json').read_text())
+        except (OSError, json.JSONDecodeError):
+            pass
     rollback_check = None
-    if previous_state and previous_state.get('identity') == 'xray-auto-lite':
+    if isinstance(previous_state, dict) and previous_state.get('identity') == 'xray-auto-lite':
         from update import verify_stack
         rollback_check = lambda before: verify_stack(previous_state, before)
     with applying(stage, [NGINX_MAIN, NGINX_HTTP, NGINX_STREAM, STATE, RUNTIME, LIB,
