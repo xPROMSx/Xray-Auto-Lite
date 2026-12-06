@@ -540,6 +540,7 @@ def install(source, sha, domains, language, stage, security=False, block_ru=True
         for name, url in subscription_urls(state, default).items():
             label = {'raw.txt': 'RAW', 'xray.json': 'Xray JSON', 'clash.yaml': 'Clash'}.get(name, name)
             print(f'  {label} subscription' if not ru else f'  Подписка {label}')
+            print(f'  {url}')
     else:
         title('ПОДКЛЮЧЕНИЯ' if ru else 'CONNECTIONS')
         print('Список клиентов пуст.' if ru else 'The client list is empty.')

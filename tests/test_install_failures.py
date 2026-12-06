@@ -209,7 +209,8 @@ class InstallFailures(unittest.TestCase):
             self.assertEqual(caught.exception.category, 'network')
 
     def test_security_choice_keeps_base_firewall_and_only_runs_security_when_selected(self):
-        from contextlib import ExitStack, nullcontext
+        from contextlib import ExitStack, nullcontext, redirect_stdout
+        from io import StringIO
         from types import ModuleType, SimpleNamespace
         import security
 
@@ -246,7 +247,8 @@ class InstallFailures(unittest.TestCase):
                 stack.enter_context(patch.object(install.grp, 'getgrnam', return_value=SimpleNamespace(gr_gid=123)))
                 stack.enter_context(patch.object(install.os, 'chown'))
                 stack.enter_context(patch.object(install, 'links', return_value=[]))
-                stack.enter_context(patch.object(install, 'subscription_urls', return_value={}))
+                subscription_url = 'https://x.example.test/sub/' + 'a' * 48 + '/raw.txt'
+                stack.enter_context(patch.object(install, 'subscription_urls', return_value={'raw.txt': subscription_url}))
                 firewall = stack.enter_context(patch.object(install, 'firewall', return_value=True))
                 configure = stack.enter_context(patch.object(security, 'configure', return_value=security_ok))
                 generate, check = ModuleType('generate'), ModuleType('check')
@@ -256,8 +258,11 @@ class InstallFailures(unittest.TestCase):
                 check.check_site = lambda path: ([], None, None)
                 stack.enter_context(patch.dict(sys.modules, {'generate': generate, 'check': check}))
                 if security_ok:
-                    install.install(source, 'a' * 40, {'xhttp': 'x.example.test'}, 'en', stage,
-                                    security=selected, block_ru=block_ru, manager_version='v1.2.3')
+                    output = StringIO()
+                    with redirect_stdout(output):
+                        install.install(source, 'a' * 40, {'xhttp': 'x.example.test'}, 'en', stage,
+                                        security=selected, block_ru=block_ru, manager_version='v1.2.3')
+                    self.assertIn(subscription_url, output.getvalue())
                     saved_state = json.loads((values['STATE'] / 'state.json').read_text())
                     self.assertIs(saved_state['enhanced_security'], selected)
                     manager = values['MANAGER'].read_text()
