@@ -5,6 +5,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      base_sha:
+        description: Base commit SHA for automated candidate CI (optional)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -26,8 +31,8 @@ jobs:
           persist-credentials: false
       - name: Validate PR commit identities
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 tests/ci_git_identity.py
       - name: Shell syntax and ShellCheck
         run: |
@@ -49,9 +54,9 @@ jobs:
       - name: Active tests
         run: python3 tests/run_ci.py --suite nonroot
       - name: Diff whitespace
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_sha != '')
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
         run: git diff --check "$BASE"...HEAD
 
   covers:
@@ -94,6 +99,15 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Resolve previous Xray pin
+        if: matrix.profile == 'both' && (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_sha != ''))
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 origin "$BASE"
+          git show "$BASE:assets/lite/install.py" | python3 tools/xray_pin.py previous > "$RUNNER_TEMP/previous-xray.json"
       - name: Require hosted KVM
         run: |
           test -c /dev/kvm
@@ -112,5 +126,6 @@ jobs:
           DISTRO: ${{ matrix.distro }}
           PROFILE: ${{ matrix.profile }}
           MODE: ${{ matrix.mode }}
+          LITE_PREVIOUS_XRAY: ${{ runner.temp }}/previous-xray.json
           LITE_ROOTFS_CACHE: ${{ runner.temp }}/lite-cache/rootfs.tar
         run: bash tests/fresh/run.sh "$DISTRO" "$PROFILE" "$MODE"

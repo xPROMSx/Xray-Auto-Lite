@@ -21,6 +21,7 @@ import tempfile
 import threading
 import time
 import uuid
+import zipfile
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 from urllib.request import build_opener, ProxyHandler
 from urllib.error import HTTPError
@@ -560,13 +561,51 @@ def verify_saved_subscriptions(snapshot, state, roles):
     assert [base64.b64encode(payload).decode() for payload in data] == saved['payloads']
 
 
+def expected_xray_version():
+    return json.loads(Path('/root/lite/expected-xray.json').read_text())['version']
+
+
+def verify_xray_version(expected):
+    # The output token is independent of installer state and must match the actual executable.
+    assert run(XRAY, 'version').stdout.splitlines()[0].split()[1].decode() == expected.removeprefix('v')
+
+
+def seed_previous_xray(snapshot, roles):
+    previous_file = Path('/root/lite/previous-xray.json')
+    if not previous_file.is_file():
+        return
+    previous = json.loads(previous_file.read_text())
+    version = previous['version']
+    with tempfile.TemporaryDirectory() as stage:
+        archive = Path(stage) / 'Xray-linux-64.zip'
+        run('curl', '-q', '-fsSL', '--retry', '2', '--retry-max-time', '60',
+            '--connect-timeout', '15', '--max-time', '180',
+            f'https://github.com/XTLS/Xray-core/releases/download/{version}/{archive.name}',
+            '-o', str(archive), timeout=250, scenario='download previous Xray')
+        with archive.open('rb') as stream:
+            assert hashlib.file_digest(stream, 'sha256').hexdigest() == previous['sha256']
+        with zipfile.ZipFile(archive) as package:
+            binary = Path(stage) / 'xray'
+            binary.write_bytes(package.read('xray'))
+        run('systemctl', 'stop', UNIT)
+        run('install', '-m', '0755', str(binary), XRAY)
+        run('systemctl', 'start', UNIT)
+    verify_xray_version(version)
+    verify_saved_subscriptions(snapshot, json.loads(STATE.read_text()), roles)
+    verify_reboot_routing(snapshot, roles)
+    print(f'Previous Xray {version}: PASS', flush=True)
+
+
 def verify_update(profile, sha, mode):
     roles = tuple(['reality', 'xhttp'] if profile == 'both' else [profile])
     snapshot = Path('/root/lite/state-after-check.json')
     saved = json.loads(snapshot.read_text())
+    sys.path.insert(0, '/usr/local/lib/xray-auto-lite')
+    expected = expected_xray_version()
+    verify_xray_version(expected)
+    seed_previous_xray(snapshot, roles)
     before = json.loads(STATE.read_text())
     if profile == 'both':
-        sys.path.insert(0, '/usr/local/lib/xray-auto-lite')
         import clients
         extra = clients.new_client('Update disabled', before['clients'])
         extra['enabled'] = False
@@ -644,6 +683,7 @@ def verify_update(profile, sha, mode):
             os.close(master)
 
     manager_update()
+    verify_xray_version(expected)
     state = json.loads(STATE.read_text())
     assert state['source_sha'] == sha and state['geodata_release']
     assert {k: v for k, v in state.items() if k not in ('source_sha', 'geodata_release')} == {
@@ -965,6 +1005,7 @@ def verify(profile, sha, mode, reboot):
         tls(state[role]['domain'], h2=role == 'xhttp')
     snapshot = Path('/root/lite/state-after-check.json')
     if reboot:
+        verify_xray_version(expected_xray_version())
         verify_saved_subscriptions(snapshot, state, roles)
         verify_reboot_routing(snapshot, roles)
         return

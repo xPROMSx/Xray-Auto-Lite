@@ -140,9 +140,10 @@ if [[ $profile == both ]]; then
     chmod 0700 "$work/mihomo"
 fi
 
-sudo bash -s -- "$work" "$workspace" "$version" "${LITE_LOCAL_SOURCE_DIR:-}" "$sha" <<'ROOT'
+python3 tools/xray_pin.py current > "$work/expected-xray.json"
+sudo bash -s -- "$work" "$workspace" "$version" "${LITE_LOCAL_SOURCE_DIR:-}" "$sha" "${LITE_PREVIOUS_XRAY:-}" <<'ROOT'
 set -euo pipefail
-work=$1 workspace=$2 version=$3 local_source=$4 sha=$5
+work=$1 workspace=$2 version=$3 local_source=$4 sha=$5 previous_xray=$6
 root=$work/root
 rm -f "$root"/{.dockerenv,usr/sbin/policy-rc.d,etc/apt/apt.conf.d/docker-clean,etc/apt/apt.conf.d/docker-disable-periodic-update}
 mkdir -p "$root"/{root/lite,etc/systemd/network,etc/systemd/system/multi-user.target.wants,etc/letsencrypt,etc/ssh/sshd_config.d,usr/lib/modules,usr/local/share/ca-certificates}
@@ -171,6 +172,8 @@ fi
 LOCAL_CURL
     chmod 0755 "$root/usr/local/bin/curl"
 fi
+cp "$work/expected-xray.json" "$root/root/lite/expected-xray.json"
+if [[ -s $previous_xray ]]; then cp "$previous_xray" "$root/root/lite/previous-xray.json"; fi
 if [[ -f $work/mihomo ]]; then cp "$work/mihomo" "$root/root/lite/mihomo"; fi
 install -d -m 0700 "$root/root/.ssh"
 install -m 0600 "$work/ssh.pub" "$root/root/.ssh/authorized_keys"
