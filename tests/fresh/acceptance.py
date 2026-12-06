@@ -306,6 +306,7 @@ def main():
                                + (f'; Xray {suffix}' if suffix else ''))
         urls = re.findall(rb'https://[^\s]+/sub/[0-9a-f]{48}/(?:raw\.txt|xray\.json|clash\.yaml)', output)
         if len(urls) != 6 or urls[:3] != urls[3:]:
+            (WORK / 'installer.private.log').write_bytes(output)
             same_sets = len(urls) >= 6 and urls[:3] == urls[3:6]
             raise RuntimeError(f'interactive installer: expected two equal groups of three subscription URLs; '
                                f'found {len(urls)}, first groups equal={same_sets}')
