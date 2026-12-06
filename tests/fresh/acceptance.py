@@ -377,9 +377,19 @@ def main():
                                          b'<host>', failure)
                         failure = re.sub(rb'(?<!\w)/(?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+', b'<path>', failure)
                         failures[index] = failure[:180]
+                    service = ssh('systemctl show xray-auto-lite.service -p ActiveState -p SubState '
+                                  '-p Result -p ExecMainCode -p ExecMainStatus').stdout
+                    service = re.findall(rb'(?m)^(?:ActiveState|SubState|Result|ExecMainCode|ExecMainStatus)=[A-Za-z0-9_-]+$',
+                                         service)
+                    journal = ssh('journalctl -u xray-auto-lite.service -n 40 --no-pager -o cat').stdout.lower()
+                    causes = {label: term in journal for label, term in (
+                        ('config', b'config'), ('listen', b'listen'), ('address-in-use', b'address already in use'),
+                        ('permission', b'permission denied'), ('missing-file', b'no such file'),
+                        ('asset', b'geoip.dat'), ('tls', b'tls'))}
                     raise RuntimeError(f'Restore failed (SSH exit {restored.returncode}); '
                                        f'safe output markers={markers}, phases={phases}, '
-                                       f'redacted errors={[value.decode("ascii", "replace") for value in failures]}')
+                                       f'redacted errors={[value.decode("ascii", "replace") for value in failures]}, '
+                                       f'Xray service={service}, journal cause markers={causes}')
                 require('python3 /root/lite/probe.py backup-restored',
                         'archived clients, links and subscriptions', timeout=120)
         with duration('Poweroff SSH'):
