@@ -387,7 +387,7 @@ def tmpfiles_content(nginx_group):
     return f'd /run/xray-auto-lite-socket 2750 {WORKER} {nginx_group} -\n'
 
 
-def install(source, sha, domains, language, stage, security=False, manager_version='(dev)'):
+def install(source, sha, domains, language, stage, security=False, block_ru=True, manager_version='(dev)'):
     ru = language == 'ru'
     print('LITE phase: Xray archive', flush=True)
     title('УСТАНОВКА XRAY AUTO LITE' if ru else 'XRAY AUTO LITE INSTALLATION')
@@ -398,7 +398,7 @@ def install(source, sha, domains, language, stage, security=False, manager_versi
     payload = stage / 'xray-payload'
     payload.mkdir()
     extract_xray(artifact, payload)
-    state = new_state(sha, domains, payload / 'xray')
+    state = new_state(sha, domains, payload / 'xray', block_ru=block_ru)
     state['geodata_release'] = download_geodata(payload)
 
     tools = source / 'assets/cover-sites/tools'
@@ -521,6 +521,7 @@ def main():
     parser.add_argument('language', choices=('en', 'ru'))
     parser.add_argument('--manager-version', default='(dev)')
     parser.add_argument('--security', choices=('yes', 'no'), required=True)
+    parser.add_argument('--block-ru', choices=('yes', 'no'), required=True)
     parser.add_argument('--reality')
     parser.add_argument('--xhttp')
     args = parser.parse_args()
@@ -530,7 +531,8 @@ def main():
     try:
         with tempfile.TemporaryDirectory(prefix='xray-lite-') as directory:
             install(Path(__file__).resolve().parents[2], args.sha, domains, args.language, Path(directory),
-                    security=args.security == 'yes', manager_version=args.manager_version)
+                    security=args.security == 'yes', block_ru=args.block_ru == 'yes',
+                    manager_version=args.manager_version)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
         frame = next(frame for frame in reversed(traceback.extract_tb(error.__traceback__))
                      if Path(frame.filename).parent == Path(__file__).parent)

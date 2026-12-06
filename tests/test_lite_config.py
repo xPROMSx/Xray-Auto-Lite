@@ -22,6 +22,7 @@ class LiteConfig(unittest.TestCase):
             with self.subTest(roles=list(roles)), patch.object(config.subprocess, 'check_output', return_value=key_output) as run:
                 state = config.new_state('a' * 40, roles, '/usr/local/bin/xray')
                 self.assertEqual(state['source_sha'], 'a' * 40)
+                self.assertIs(state['block_ru'], True)
                 self.assertEqual(state['clients'][0]['name'], 'Default')
                 self.assertTrue(state['clients'][0]['enabled'])
                 self.assertRegex(state['clients'][0]['subscription_token'], r'^[0-9a-f]{48}$')
@@ -97,7 +98,8 @@ class LiteConfig(unittest.TestCase):
         for roles in ({'reality': reality}, {'xhttp': xhttp},
                       {'reality': reality, 'xhttp': xhttp}):
             with self.subTest(roles=list(roles)):
-                result = config.xray_config({'clients': [{'uuid': client, 'enabled': True}], **roles})
+                result = config.xray_config({'block_ru': True,
+                                             'clients': [{'uuid': client, 'enabled': True}], **roles})
                 self.assertEqual(len(result['inbounds']), len(roles))
                 for inbound in result['inbounds']:
                     self.assertEqual(inbound['settings']['clients'][0]['id'], client)
@@ -131,6 +133,26 @@ class LiteConfig(unittest.TestCase):
                 for inbound in result['inbounds']:
                     self.assertEqual(inbound['sniffing'], {'enabled': True,
                         'destOverride': ['http', 'tls', 'quic'], 'routeOnly': True})
+
+    def test_ru_blocking_can_be_disabled_without_changing_other_blocks(self):
+        state = {'block_ru': False, 'clients': [{'uuid': 'client', 'enabled': True}],
+                 'reality': {'domain': 'r.example.org', 'private_key': 'private', 'short_id': 'aa'}}
+        result = config.xray_config(state)
+        rules = result['routing']['rules']
+        self.assertEqual(rules, [
+            {'type': 'field', 'ip': ['geoip:private'], 'outboundTag': 'blocked'},
+            {'type': 'field', 'protocol': ['bittorrent'], 'outboundTag': 'blocked'},
+        ])
+        self.assertEqual(result['outbounds'][0]['settings']['finalRules'], [{
+            'action': 'block', 'ip': ['geoip:private'], 'delay': 0, 'logLevel': 'none'}])
+        legacy = config.xray_config({key: value for key, value in state.items() if key != 'block_ru'})
+        self.assertEqual(legacy['routing']['rules'], config.xray_config({**state, 'block_ru': True})['routing']['rules'])
+        self.assertEqual(legacy['outbounds'][0]['settings']['finalRules'],
+                         config.xray_config({**state, 'block_ru': True})['outbounds'][0]['settings']['finalRules'])
+
+    def test_new_state_records_explicit_ru_choice(self):
+        state = config.new_state('a' * 40, {'xhttp': 'x.example.org'}, 'xray', block_ru=False)
+        self.assertIs(state['block_ru'], False)
 
     def test_active_clients_and_empty_inbounds(self):
         reality = {'domain': 'r.example.org', 'private_key': 'private', 'short_id': 'aa'}

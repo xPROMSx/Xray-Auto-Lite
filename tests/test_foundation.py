@@ -289,7 +289,7 @@ class Foundation(unittest.TestCase):
             python3() { :; }
             client_management() { printf 'Saved connections selected\n'; }
             select_language && manager_menu
-        """, ref=SHA, input='1\n1\n2\nxhttp.example.test\nY\n2\n0\n')
+        """, ref=SHA, input='1\n1\n2\nxhttp.example.test\nY\nY\n2\n0\n')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn('Child consumed menu input', result.stdout)
         self.assertIn('Saved connections selected', result.stdout)
@@ -305,6 +305,68 @@ class Foundation(unittest.TestCase):
                     tar() { :; }
                     python3() { printf 'args: %s\n' "$*"; }
                     install_stack
-                ''', ref=SHA, input='2\nxhttp.example.test\n' + answer + '\n')
+                ''', ref=SHA, input='2\nxhttp.example.test\nY\n' + answer + '\n')
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn('--security=' + expected, result.stdout)
+
+    def test_ru_block_prompt_is_bilingual_defaults_and_passes_choice(self):
+        for language, answer, expected, prompt in (
+            ('en', '', 'yes', 'Block Russian IP addresses, domains and selected IP check services?'),
+            ('en', 'Y', 'yes', 'Block Russian IP addresses, domains and selected IP check services?'),
+            ('ru', 'y', 'yes', 'Блокировать российские IP-адреса, домены и отдельные сервисы проверки IP?'),
+            ('ru', 'N', 'no', 'Блокировать российские IP-адреса, домены и отдельные сервисы проверки IP?'),
+            ('ru', 'n', 'no', 'Блокировать российские IP-адреса, домены и отдельные сервисы проверки IP?'),
+        ):
+            with self.subTest(language=language, answer=answer):
+                result = self.shell(r'''
+                    UI_LANG=$1
+                    check_platform() { :; }
+                    acquire_stack_lock() { :; }
+                    pin_project_source() { :; }
+                    curl() { :; }
+                    tar() { :; }
+                    python3() { printf 'args: %s\n' "$*"; }
+                    install_stack
+                ''', language, ref=SHA, input='2\nxhttp.example.test\n' + answer + '\nY\n')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(prompt + ' [Y/n]: ', result.stdout)
+                self.assertIn('--block-ru=' + expected, result.stdout)
+                self.assertIn('--security=yes', result.stdout)
+
+    def test_ru_block_prompt_retries_invalid_input_and_eof_stops_before_changes(self):
+        result = self.shell(r'''
+            check_platform() { :; }
+            acquire_stack_lock() { printf 'LOCK\n'; }
+            pin_project_source() { printf 'PIN\n'; }
+            curl() { printf 'DOWNLOAD\n'; }
+            tar() { :; }
+            python3() { printf 'INSTALL %s\n' "$*"; }
+            install_stack
+        ''', ref=SHA, input='2\nxhttp.example.test\ninvalid\nn\nY\n')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Enter Y or N.', result.stdout)
+        self.assertIn('LOCK', result.stdout)
+        result = self.shell(r'''
+            check_platform() { :; }
+            acquire_stack_lock() { printf 'LOCK\n'; }
+            pin_project_source() { printf 'PIN\n'; }
+            install_stack
+        ''', ref=SHA, input='2\nxhttp.example.test\n')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('LOCK', result.stdout)
+        self.assertNotIn('PIN', result.stdout)
+
+    def test_ru_block_prompt_and_security_are_independent(self):
+        for ru, security in (('n', 'Y'), ('y', 'n')):
+            result = self.shell(r'''
+                check_platform() { :; }
+                acquire_stack_lock() { :; }
+                pin_project_source() { :; }
+                curl() { :; }
+                tar() { :; }
+                python3() { printf 'args: %s\n' "$*"; }
+                install_stack
+            ''', ref=SHA, input=f'2\nxhttp.example.test\n{ru}\n{security}\n')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('--block-ru=' + ('no' if ru == 'n' else 'yes'), result.stdout)
+            self.assertIn('--security=' + ('no' if security == 'n' else 'yes'), result.stdout)

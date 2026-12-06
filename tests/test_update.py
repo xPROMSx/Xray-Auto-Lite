@@ -252,7 +252,10 @@ class Update(unittest.TestCase):
             self.assertEqual(live.read_text(), 'before')
 
     def test_apply_preserves_client_state_and_disabled_subscription(self):
-        self.apply_fixture(replace_binary=False)
+        self.apply_fixture(replace_binary=False, block_ru=False)
+
+    def test_apply_preserves_legacy_state_without_adding_a_ru_migration(self):
+        self.apply_fixture(replace_binary=False, legacy=True)
 
     def test_apply_replaces_binary_only_after_archive_checksum_verification(self):
         self.apply_fixture(replace_binary=True)
@@ -266,7 +269,7 @@ class Update(unittest.TestCase):
     def test_manager_rollback_restores_previous_version(self):
         self.apply_fixture(replace_binary=False, failure='verify')
 
-    def apply_fixture(self, replace_binary, failure=None):
+    def apply_fixture(self, replace_binary, failure=None, block_ru=True, legacy=False):
         from contextlib import ExitStack
         import hashlib
         from types import ModuleType, SimpleNamespace
@@ -300,6 +303,8 @@ class Update(unittest.TestCase):
                                  {'name': 'off', 'uuid': 'b', 'enabled': False, 'subscription_token': 'b' * 48}],
                      'xhttp': {'domain': 'x.example.test', 'path': '/secret/',
                                'cover': {'template': 'A1', 'indices': [0, 0, 0, 0]}}}
+            if not legacy:
+                state['block_ru'] = block_ru
             (locations['MANAGER']).write_text('previous manager')
             (locations['STATE'] / 'state.json').write_text(json.dumps(state))
             (locations['RUNTIME'] / 'config.json').write_text(json.dumps(xray_config(state)))
@@ -420,6 +425,9 @@ class Update(unittest.TestCase):
             new_state = json.loads((locations['STATE'] / 'state.json').read_text())
             expected = dict(state, source_sha='f' * 40, geodata_release='new-release')
             self.assertEqual(new_state, expected)
+            runtime_config = json.loads((locations['RUNTIME'] / 'config.json').read_text())
+            self.assertEqual(runtime_config['routing']['rules'][0]['ip'],
+                             ['geoip:private', 'geoip:ru'] if legacy or block_ru else ['geoip:private'])
             self.assertTrue((subroot / ('a' * 48) / 'raw.txt').is_file())
             self.assertFalse((subroot / ('b' * 48)).exists())
             self.assertEqual((locations['LIB'] / 'geoip.dat').read_text(), 'new geoip.dat')
