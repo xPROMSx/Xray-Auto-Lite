@@ -225,7 +225,7 @@ telegram_manager_action() (
     trap 'exit 129' HUP
     status=0
     curl --proto '=https' --tlsv1.2 -fsS --connect-timeout 10 --max-time 60 \
-        https://raw.githubusercontent.com/xPROMSx/telegram-web-proxy-manager/main/install.sh \
+        https://raw.githubusercontent.com/xPROMSx/telegram-web-proxy-manager/852786ebb93c2e6ca0702f34e9da424a512beb3c/install.sh \
         -o "$stage/install.sh" || status=$?
     if (( status )); then
         msg_err "$(ui_text 'Cannot download Telegram Web Proxy Manager bootstrap from GitHub.' 'Не удалось загрузить bootstrap Telegram Web Proxy Manager с GitHub.')" >&2
@@ -234,7 +234,7 @@ telegram_manager_action() (
     [[ -s $stage/install.sh ]] || {
         msg_err "$(ui_text 'Telegram Web Proxy Manager bootstrap download is empty.' 'Загружен пустой bootstrap Telegram Web Proxy Manager.')" >&2; exit 1;
     }
-    if bash "$stage/install.sh"; then status=0; else status=$?; fi
+    if bash "$stage/install.sh" --version v1.3.6; then status=0; else status=$?; fi
     if (( status == 0 )); then
         msg_inf "$(ui_text 'Telegram Web Proxy Manager bootstrap completed.' 'Bootstrap Telegram Web Proxy Manager завершён.')"
     else
