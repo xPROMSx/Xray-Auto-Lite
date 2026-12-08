@@ -255,44 +255,51 @@ class Foundation(unittest.TestCase):
     def test_twpm_uses_official_bootstrap_and_releases_lite_lock_fd(self):
         with tempfile.TemporaryDirectory() as folder:
             os_release, state, launcher = self.twpm_files(folder)
-            launcher.unlink()
+            launcher.write_text('#!/bin/sh\nprintf "launcher ran\\n"\n')
             result = self.shell(r'''
                 systemctl() { return 0; }
                 nginx() { [[ "$*" == '-t -q' ]]; }
-                stat() { printf '0:0:755'; }
                 expected_launcher=$3
-                curl() {
-                    [[ "$*" == *'https://raw.githubusercontent.com/xPROMSx/telegram-web-proxy-manager/main/install.sh'* &&
-                       "$*" == *'--proto =https'* && "$*" == *'--tlsv1.2'* &&
-                       "$*" == *'--connect-timeout 10'* && "$*" == *'--max-time 60'* ]] || return 91
-                    while (($#)); do
-                        if [[ $1 == -o ]]; then printf fixture > "$2"; return 0; fi
-                        shift
-                    done
-                    return 92
+                stat() {
+                    [[ $# == 4 && $1 == -c && $2 == '%u:%g:%a' &&
+                       $3 == -- && $4 == "$expected_launcher" ]] || return 90
+                    printf '0:0:'
+                    command stat -c '%a' -- "$4"
                 }
-                bash() {
-                    [[ -s $1 && $1 != "$expected_launcher" && ! -e /proc/$BASHPID/fd/9 ]] || return 93
-                    printf 'bootstrap received %s\n' "${1##*/}"
+                curl() {
+                    [[ $# == 11 && $1 == --proto && $2 == '=https' &&
+                       $3 == --tlsv1.2 && $4 == -fsS && $5 == --connect-timeout &&
+                       $6 == 10 && $7 == --max-time && $8 == 60 &&
+                       $9 == https://raw.githubusercontent.com/xPROMSx/telegram-web-proxy-manager/852786ebb93c2e6ca0702f34e9da424a512beb3c/install.sh &&
+                       ${10} == -o ]] || return 91
+                    printf 'pinned bootstrap downloaded\n'
+                    printf '%s\n' \
+                        '[[ $# == 2 && $1 == --version && $2 == v1.3.6 && ! -e /proc/$BASHPID/fd/9 ]] || exit 93' \
+                        'printf "bootstrap received %s %s\n" "$1" "$2"' > "${11}"
                 }
                 exec 9> "$4/lite-lock"
-                telegram_manager_action "$1" "$2" "$3"
+                telegram_manager_action "$1" "$2" "$3.missing" &&
+                    telegram_manager_action "$1" "$2" "$3" &&
+                    telegram_manager_action "$1" "$2" "$3"
             ''', str(os_release), str(state), str(launcher), folder, input='\n')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn('bootstrap received install.sh', result.stdout)
-            self.assertIn('bootstrap completed', result.stdout)
-            self.assertNotIn(str(launcher), result.stdout)
+            self.assertEqual(result.stdout.count('[Y/n]'), 1)
+            self.assertEqual(result.stdout.count('pinned bootstrap downloaded'), 3)
+            self.assertEqual(result.stdout.count('bootstrap received --version v1.3.6'), 3)
+            self.assertEqual(result.stdout.count('bootstrap completed'), 3)
+            self.assertNotIn('launcher ran', result.stdout)
 
     def test_twpm_download_and_bootstrap_failures_keep_status(self):
         with tempfile.TemporaryDirectory() as folder:
             os_release, state, launcher = self.twpm_files(folder)
             failed_download = self.shell(
-                'systemctl() { return 0; }; nginx() { return 0; }; '
-                'stat() { printf 0:0:755; }; curl() { return 22; }; '
+                'stat() { printf 0:0:755; }; curl() { printf partial > "${@: -1}"; return 22; }; '
+                'bash() { printf "bootstrap ran\\n"; }; '
                 'telegram_manager_action "$1" "$2" "$3"',
                 str(os_release), str(state), str(launcher), input='\n')
             self.assertEqual(failed_download.returncode, 22)
             self.assertIn('Cannot download Telegram Web Proxy Manager bootstrap', failed_download.stderr)
+            self.assertNotIn('bootstrap ran', failed_download.stdout)
             failed_bootstrap = self.shell(
                 'systemctl() { return 0; }; nginx() { return 0; }; '
                 'stat() { printf 0:0:755; }; '
@@ -303,12 +310,13 @@ class Foundation(unittest.TestCase):
             self.assertEqual(failed_bootstrap.returncode, 37)
             self.assertIn('bootstrap failed (exit 37)', failed_bootstrap.stderr)
             empty_download = self.shell(
-                'systemctl() { return 0; }; nginx() { return 0; }; '
-                'stat() { printf 0:0:755; }; curl() { return 0; }; '
+                'stat() { printf 0:0:755; }; curl() { : > "${@: -1}"; }; '
+                'bash() { printf "bootstrap ran\\n"; }; '
                 'telegram_manager_action "$1" "$2" "$3"',
                 str(os_release), str(state), str(launcher), input='\n')
             self.assertEqual(empty_download.returncode, 1)
             self.assertIn('bootstrap download is empty', empty_download.stderr)
+            self.assertNotIn('bootstrap ran', empty_download.stdout)
 
     def test_twpm_existing_launcher_must_be_owned_regular_file(self):
         with tempfile.TemporaryDirectory() as folder:
