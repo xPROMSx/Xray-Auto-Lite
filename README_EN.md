@@ -20,6 +20,13 @@
 
 [📣 Telegram](https://t.me/promsdev) · [📦 Releases](https://github.com/xPROMSx/Xray-Auto-Lite/releases) · [🐛 Issues](https://github.com/xPROMSx/Xray-Auto-Lite/issues)
 
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
+  <picture>
+    <source media="(max-width: 680px)" srcset="docs-site/assets/readme/premium-en-mobile.svg">
+    <img src="docs-site/assets/readme/premium-en.svg" width="900" alt="Explore VPS PREMIUM MANAGER">
+  </picture>
+</a>
+
 </div>
 
 **XRAY AUTO LITE** is a free, lightweight [Xray-core](https://github.com/XTLS/Xray-core) installer for running your own proxy server on a VPS. It uses Xray and Nginx without a web panel, database or Docker. Use one domain for REALITY or XHTTP, or two for both connections. The installer sets up VPS security, certificates and routing, and a terminal-based manager handles ongoing maintenance, client management, and backups.
@@ -202,6 +209,19 @@ When redistributing our code, retain authorship and visible attribution, and ide
 ## 🖥️ Country flags on Windows 11
 
 If you see two-letter country codes (`FI`, `DE`, `US`) instead of flags when opening the **3x-ui** panel in **Chrome, Edge, or Brave** on Windows 11, try our small companion project [**Flag Emojis Windows Installer**](https://github.com/xPROMSx/flag-emojis-windows-installer). It restores flag emoji display, preserves the original Windows font, and lets you roll back the change.
+
+## 💎 VPS PREMIUM MANAGER
+
+Manage your VPS from one menu. VPS PREMIUM MANAGER brings together 3X-UI AUTO NGINX, XRAY AUTO LITE, and Telegram Web Proxy Manager.
+
+- Exclusive Premium features
+- Early access to major updates
+- A private community and technical support
+- A say in which features come next
+
+You can still use each standalone project for free without a subscription.
+
+[**Explore VPS PREMIUM MANAGER**](https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/)
 
 <a id="support-development"></a>
 
