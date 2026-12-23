@@ -214,6 +214,14 @@ def require(command, phase, *, security_output=b'', **kwargs):
             print(marker.decode('ascii'), flush=True)
     for match in re.findall(rb'(?m)^APT unattended-upgrade duration: [0-9]+\.[0-9]s\r?$', result.stdout):
         print(match.decode('ascii').strip(), flush=True)
+    version = rb'v[0-9]+\.[0-9]+\.[0-9]+'
+    stages = (rb'Installed Xray ' + version + rb' and transports',
+              rb'Previous Xray ' + version + rb' SHA256 and saved connections',
+              rb'Xray Update ' + version + rb' -> ' + version + rb' and saved connections',
+              rb'Reboot Xray ' + version + rb' and saved connections')
+    for stage in stages:
+        for match in re.findall(rb'(?m)^' + stage + rb': PASS\r?$', result.stdout):
+            print(match.decode('ascii').strip(), flush=True)
     return result.stdout
 
 

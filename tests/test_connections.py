@@ -69,7 +69,8 @@ class Connections(unittest.TestCase):
         self.assertEqual(exported['streamSettings']['xhttpSettings']['mode'], 'stream-one')
         self.assertEqual(exported['streamSettings']['tlsSettings']['certificates'],
                          [{'certificateFile': probe.ISSUER, 'usage': 'verify'}])
-        identity = changed['settings']['vnext'][0]['users'][0]
+        identity = changed['settings']
+        self.assertNotIn('vnext', identity)
         self.assertNotEqual(identity['id'], client)
         identity['id'] = client
         self.assertEqual(exported, changed)
@@ -94,6 +95,16 @@ class Connections(unittest.TestCase):
                    b'LITE failure: {"type":"FileNotFoundError","file":"install.py","line":478,"errno":2,"exit":null}\n'
                    b'XRAY AUTO LITE: secret content\n')
         self.assertEqual(failure(payload), 'ACME webroot: FileNotFoundError at install.py:478, errno=2')
+
+    def test_fresh_client_exit_reports_only_the_known_error_category(self):
+        probe = fixture('probe')
+        child = ('import sys; print(\'VLESS outbound "settings.vnext" was removed; private fixture data\'); '
+                 'sys.exit(23)')
+        with self.assertRaises(probe.ProbeFailure) as failure:
+            with probe.socks_client([sys.executable, '-c', child], 0, 'REALITY Xray URI client'):
+                self.fail('The client should have exited before listening')
+        self.assertEqual(failure.exception.scenario, 'REALITY Xray URI client: removed VLESS settings.vnext')
+        self.assertEqual(failure.exception.code, 23)
 
     def test_fresh_failure_output_reports_safe_download_diagnostics(self):
         failure = fixture('acceptance').installer_failure
@@ -213,9 +224,11 @@ print('followup received')
                     parsed = urlsplit(uri)
                     q = parse_qs(parsed.query)
                     outbound = profile['outbounds'][0]
-                    peer = outbound['settings']['vnext'][0]
-                    self.assertEqual((peer['address'], peer['port'], peer['users'][0]['id']),
+                    peer = outbound['settings']
+                    self.assertNotIn('vnext', peer)
+                    self.assertEqual((peer['address'], peer['port'], peer['id']),
                                      (parsed.hostname, parsed.port, parsed.username))
+                    self.assertEqual(peer['encryption'], q['encryption'][0])
                     self.assertEqual((node['server'], node['port'], node['uuid']),
                                      (parsed.hostname, parsed.port, parsed.username))
                     self.assertEqual(node['servername'], q['sni'][0])
@@ -224,7 +237,7 @@ print('followup received')
                         self.assertEqual(node['reality-opts']['public-key'], q['pbk'][0])
                         self.assertEqual(node['reality-opts']['short-id'], q['sid'][0])
                         self.assertTrue(node['reality-opts']['support-x25519mlkem768'])
-                        self.assertEqual(peer['users'][0]['flow'], q['flow'][0])
+                        self.assertEqual(peer['flow'], q['flow'][0])
                     else:
                         self.assertEqual(node['xhttp-opts'], {'path': q['path'][0], 'mode': q['mode'][0]})
                         self.assertEqual(outbound['streamSettings']['xhttpSettings'], node['xhttp-opts'])

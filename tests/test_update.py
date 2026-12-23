@@ -252,19 +252,21 @@ class Update(unittest.TestCase):
             self.assertEqual(live.read_text(), 'before')
 
     def test_apply_preserves_client_state_and_disabled_subscription(self):
+        version = update.VERSION.removeprefix('v')
         output = self.apply_fixture(replace_binary=False, block_ru=False)
         self.assertIn('Project: v1.2.2 (aaaaaaa) → v1.2.3 (fffffff) — Updated', output)
-        self.assertIn('Xray-core: 26.11.9 → 26.11.9 — No changes', output)
+        self.assertIn(f'Xray-core: {version} → {version} — No changes', output)
         self.assertIn('Geodata: old → new-release — Updated', output)
         self.assertIn('Update completed successfully.', output)
 
     def test_summary_uses_short_sha_and_neutral_status_for_dev_without_changes(self):
+        version = update.VERSION.removeprefix('v')
         output = self.apply_fixture(replace_binary=False, language='ru',
                                     source_sha='c' * 40, target_sha='c' * 40,
                                     old_manager_version='(dev)', manager_version='(dev)',
                                     geodata_release='same-release', target_geodata='same-release')
         self.assertIn('Проект: ccccccc → ccccccc — Без изменений', output)
-        self.assertIn('Xray-core: 26.11.9 → 26.11.9 — Без изменений', output)
+        self.assertIn(f'Xray-core: {version} → {version} — Без изменений', output)
         self.assertIn('Геобазы: same-release → same-release — Без изменений', output)
         self.assertIn('Обновление завершено успешно.', output)
 
@@ -272,8 +274,12 @@ class Update(unittest.TestCase):
         self.apply_fixture(replace_binary=False, legacy=True)
 
     def test_apply_replaces_binary_only_after_archive_checksum_verification(self):
-        output = self.apply_fixture(replace_binary=True)
-        self.assertIn('Xray-core: old-version → 26.11.9 — Updated', output)
+        major, minor, patch_number = update.VERSION.split('.')
+        next_version = f'{major}.{minor}.{int(patch_number) + 1}'
+        for pin in (update.VERSION, next_version):
+            with self.subTest(pin=pin), patch.object(update, 'VERSION', pin):
+                output = self.apply_fixture(replace_binary=True)
+                self.assertIn(f'Xray-core: old-version → {pin[1:]} — Updated', output)
 
     def test_invalid_xray_candidate_does_not_mutate_installed_stack(self):
         self.apply_fixture(replace_binary=False, failure='xray')
@@ -298,6 +304,7 @@ class Update(unittest.TestCase):
         from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
         from threading import Thread
         from config import xray_config
+        from connections import subscription_payloads, subscription_urls
         import urllib.request
 
         with tempfile.TemporaryDirectory(dir='/tmp') as tmp, ExitStack() as stack:
@@ -324,6 +331,19 @@ class Update(unittest.TestCase):
                                'cover': {'template': 'A1', 'indices': [0, 0, 0, 0]}}}
             if not legacy:
                 state['block_ru'] = block_ru
+            if replace_binary:
+                entry = state['clients'][0]
+                urls = subscription_urls(state, entry)
+                payloads = subscription_payloads(state, entry)
+                active = subroot / entry['subscription_token']
+                for name in ('raw.txt', 'clash.yaml'):
+                    (active / name).write_text(payloads[name])
+                old_profile = json.loads(payloads['xray.json'])
+                old_profile['outbounds'][0]['settings'] = {'vnext': [{
+                    'address': state['xhttp']['domain'], 'port': 443,
+                    'users': [{'id': entry['uuid'], 'encryption': 'none'}],
+                }]}
+                (active / 'xray.json').write_text(json.dumps(old_profile))
             (locations['MANAGER']).write_text(f"MANAGER_VERSION='{old_manager_version}'\n")
             (locations['STATE'] / 'state.json').write_text(json.dumps(state))
             (locations['RUNTIME'] / 'config.json').write_text(json.dumps(xray_config(state)))
@@ -452,6 +472,13 @@ class Update(unittest.TestCase):
                              ['geoip:private', 'geoip:ru'] if legacy or block_ru else ['geoip:private'])
             self.assertTrue((subroot / ('a' * 48) / 'raw.txt').is_file())
             self.assertFalse((subroot / ('b' * 48)).exists())
+            if replace_binary:
+                self.assertEqual(subscription_urls(new_state, new_state['clients'][0]), urls)
+                self.assertEqual(json.loads((active / 'xray.json').read_text())['outbounds'][0]['settings'],
+                                 {'address': state['xhttp']['domain'], 'port': 443,
+                                  'id': entry['uuid'], 'encryption': 'none'})
+                for name in ('raw.txt', 'clash.yaml'):
+                    self.assertEqual((active / name).read_text(), payloads[name])
             self.assertEqual((locations['LIB'] / 'geoip.dat').read_text(), 'new geoip.dat')
             self.assertEqual((locations['LIB'] / 'geosite.dat').read_text(), 'new geosite.dat')
             self.assertEqual((locations['LIB'] / 'xray').read_text(), 'verified xray' if replace_binary else 'old')
