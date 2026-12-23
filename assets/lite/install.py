@@ -29,9 +29,9 @@ from runtime import (CommandError, run, write, active, systemctl, remove, wait_x
                      LIB, STATE, RUNTIME, UNIT, TMPFILES, SOCKET_DIR, SERVICE, check_xray)
 from ui import error as ui_error, ok, step, title, warn
 
-VERSION = 'v26.11.9'
+VERSION = 'v26.12.22'
 ARCHIVE = 'Xray-linux-64.zip'
-SHA256 = 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82'
+SHA256 = '70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e'
 NGINX = Path('/etc/nginx')
 NGINX_MAIN = NGINX / 'nginx.conf'
 NGINX_HTTP = NGINX / 'xray-auto-lite-http.inc'

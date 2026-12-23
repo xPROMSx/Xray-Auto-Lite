@@ -184,14 +184,15 @@ def outbound(uri, role, wrong_uuid=False):
 
     assert parsed.scheme == 'vless' and parsed.port == 443
     assert parsed.hostname == f'{role}.lite.example' and param('sni') == parsed.hostname
-    user = {'id': str(uuid.uuid4() if wrong_uuid else uuid.UUID(parsed.username)),
-            'encryption': param('encryption')}
-    assert user['encryption'] == 'none' and param('fp') == 'firefox'
+    settings = {'address': parsed.hostname, 'port': parsed.port,
+                'id': str(uuid.uuid4() if wrong_uuid else uuid.UUID(parsed.username)),
+                'encryption': param('encryption')}
+    assert settings['encryption'] == 'none' and param('fp') == 'firefox'
     stream = {'network': param('type'), 'security': param('security')}
     if role == 'reality':
         assert (stream['network'], stream['security']) == ('tcp', 'reality')
-        user['flow'] = param('flow')
-        assert user['flow'] == 'xtls-rprx-vision'
+        settings['flow'] = param('flow')
+        assert settings['flow'] == 'xtls-rprx-vision'
         stream['realitySettings'] = {'serverName': param('sni'), 'fingerprint': param('fp'),
                                      'password': param('pbk'), 'shortId': param('sid')}
     else:
@@ -201,8 +202,42 @@ def outbound(uri, role, wrong_uuid=False):
                                  'alpn': param('alpn').split(','),
                                  'certificates': [{'certificateFile': ISSUER, 'usage': 'verify'}]}
         stream['xhttpSettings'] = {'path': param('path'), 'mode': param('mode')}
-    return {'protocol': parsed.scheme, 'streamSettings': stream,
-            'settings': {'vnext': [{'address': parsed.hostname, 'port': parsed.port, 'users': [user]}]}}
+    return {'protocol': parsed.scheme, 'streamSettings': stream, 'settings': settings}
+
+
+def client_error(output):
+    if b'VLESS outbound "settings.vnext"' in output:
+        return 'removed VLESS settings.vnext'
+    if b'address already in use' in output:
+        return 'listener address already in use'
+    if b'failed to load config' in output:
+        return 'configuration rejected'
+    return 'process exited before SOCKS listener'
+
+
+@contextmanager
+def socks_client(command, port, scenario):
+    with tempfile.TemporaryFile() as log:
+        process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
+        try:
+            for _ in range(50):
+                code = process.poll()
+                if code is not None:
+                    log.seek(0)
+                    raise ProbeFailure(f'{scenario}: {client_error(log.read())}',
+                                       inspect.currentframe().f_lineno, abs(code) or 1)
+                try:
+                    with socket.create_connection(('127.0.0.1', port), timeout=1):
+                        break
+                except ConnectionRefusedError:
+                    time.sleep(.1)
+            else:
+                raise ProbeFailure(f'{scenario}: SOCKS listener timeout', inspect.currentframe().f_lineno, 1)
+            yield ('curl', '-fsS', '--max-time', '12', '--noproxy', '',
+                   '--proxy', f'socks5h://127.0.0.1:{port}', f'http://{FIXTURE_IP}:18081/')
+        finally:
+            process.terminate()
+            process.wait(timeout=10)
 
 
 @contextmanager
@@ -216,24 +251,8 @@ def client(uri, role, wrong_uuid=False):
     with tempfile.NamedTemporaryFile(mode='w', suffix='.json') as out:
         json.dump(config, out)
         out.flush()
-        process = subprocess.Popen([XRAY, 'run', '-config', out.name], stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL)
-        try:
-            for _ in range(50):
-                if process.poll() is not None:
-                    raise RuntimeError('Xray client configuration rejected')
-                try:
-                    with socket.create_connection(('127.0.0.1', port), timeout=1):
-                        break
-                except ConnectionRefusedError:
-                    time.sleep(.1)
-            else:
-                raise RuntimeError('Xray client did not start its SOCKS listener')
-            yield ('curl', '-fsS', '--max-time', '12', '--noproxy', '',
-                   '--proxy', f'socks5h://127.0.0.1:{port}', f'http://{FIXTURE_IP}:18081/')
-        finally:
-            process.terminate()
-            process.wait(timeout=10)
+        with socks_client([XRAY, 'run', '-config', out.name], port, f'{role.upper()} Xray URI client') as curl:
+            yield curl
 
 
 def subscriptions(uris, urls, state, roles):
@@ -290,28 +309,20 @@ def imported_client(binary, config, port):
         path.write_text(json.dumps(config))
         path.chmod(0o600)
         if binary == XRAY:
-            run(binary, 'run', '-test', '-config', str(path), scenario='imported Xray JSON validation')
+            role = 'XHTTP' if config['outbounds'][0]['streamSettings']['network'] == 'xhttp' else 'REALITY'
+            scenario = f'{role} Xray JSON client'
+            validation = run(binary, 'run', '-test', '-config', str(path), check=False)
+            if validation.returncode:
+                reason = client_error(validation.stdout + validation.stderr)
+                raise ProbeFailure(f'{scenario} validation: {reason}', inspect.currentframe().f_lineno,
+                                   abs(validation.returncode))
             command = [binary, 'run', '-config', str(path)]
         else:
+            scenario = 'imported Mihomo client'
             run(binary, '-t', '-d', directory, '-f', str(path), scenario='imported Mihomo validation')
             command = [binary, '-d', directory, '-f', str(path)]
-        process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        try:
-            for _ in range(50):
-                if process.poll() is not None:
-                    raise RuntimeError('Imported client exited')
-                try:
-                    with socket.create_connection(('127.0.0.1', port), timeout=1):
-                        break
-                except ConnectionRefusedError:
-                    time.sleep(.1)
-            else:
-                raise RuntimeError('Imported client did not start')
-            yield ('curl', '-fsS', '--max-time', '12', '--noproxy', '',
-                   '--proxy', f'socks5h://127.0.0.1:{port}', f'http://{FIXTURE_IP}:18081/')
-        finally:
-            process.terminate()
-            process.wait(timeout=10)
+        with socks_client(command, port, scenario) as curl:
+            yield curl
 
 
 def lifecycle(default_uris, default_urls, before, roles):
@@ -567,8 +578,9 @@ def transports(uris, roles, profiles, clash, state, urls):
 def verify_saved_subscriptions(snapshot, state, roles):
     saved = json.loads(snapshot.read_text())
     assert saved['state'] == state
-    _, _, data = subscriptions(saved['uris'], saved['urls'], state, roles)
+    profiles, _, data = subscriptions(saved['uris'], saved['urls'], state, roles)
     assert [base64.b64encode(payload).decode() for payload in data] == saved['payloads']
+    return profiles
 
 
 def expected_xray_version():
@@ -576,14 +588,17 @@ def expected_xray_version():
 
 
 def verify_xray_version(expected):
-    # The output token is independent of installer state and must match the actual executable.
-    assert run(XRAY, 'version').stdout.splitlines()[0].split()[1].decode() == expected.removeprefix('v')
+    # Read the running unit's executable, including if its path was replaced on disk.
+    pid = int(run('systemctl', 'show', '-p', 'MainPID', '--value', UNIT).stdout)
+    assert pid > 0
+    actual = run(f'/proc/{pid}/exe', 'version', scenario='running Xray version').stdout.split()[1].decode()
+    assert actual == expected.removeprefix('v')
 
 
 def seed_previous_xray(snapshot, roles):
     previous_file = Path('/root/lite/previous-xray.json')
     if not previous_file.is_file():
-        return
+        return None
     previous = json.loads(previous_file.read_text())
     version = previous['version']
     with tempfile.TemporaryDirectory() as stage:
@@ -601,9 +616,10 @@ def seed_previous_xray(snapshot, roles):
         run('install', '-m', '0755', str(binary), XRAY)
         run('systemctl', 'start', UNIT)
     verify_xray_version(version)
-    verify_saved_subscriptions(snapshot, json.loads(STATE.read_text()), roles)
-    verify_reboot_routing(snapshot, roles)
-    print(f'Previous Xray {version}: PASS', flush=True)
+    profiles = verify_saved_subscriptions(snapshot, json.loads(STATE.read_text()), roles)
+    verify_reboot_routing(snapshot, roles, profiles=profiles)
+    print(f'Previous Xray {version} SHA256 and saved connections: PASS', flush=True)
+    return version
 
 
 def verify_update(profile, sha, mode):
@@ -614,7 +630,7 @@ def verify_update(profile, sha, mode):
     sys.path.insert(0, '/usr/local/lib/xray-auto-lite')
     expected = expected_xray_version()
     verify_xray_version(expected)
-    seed_previous_xray(snapshot, roles)
+    previous = seed_previous_xray(snapshot, roles)
     before = json.loads(STATE.read_text())
     assert before.get('block_ru', True) is expected_block_ru
     if profile == 'both':
@@ -713,8 +729,10 @@ def verify_update(profile, sha, mode):
     saved['state'] = state
     snapshot.write_text(json.dumps(saved))
     snapshot.chmod(0o600)
-    verify_saved_subscriptions(snapshot, state, roles)
-    verify_reboot_routing(snapshot, roles)
+    profiles = verify_saved_subscriptions(snapshot, state, roles)
+    verify_reboot_routing(snapshot, roles, profiles=profiles)
+    if previous:
+        print(f'Xray Update {previous} -> {expected} and saved connections: PASS', flush=True)
     if profile == 'both':
         assert not (Path('/var/www/xray-auto-lite-subscriptions') / extra['subscription_token']).exists()
         from connections import links, subscription_urls
@@ -812,7 +830,7 @@ def damage_backup(path):
     source.with_suffix(source.suffix + '.damaged').write_bytes(source.read_bytes()[:-24])
 
 
-def verify_reboot_routing(snapshot, roles, denied_uris=()):
+def verify_reboot_routing(snapshot, roles, denied_uris=(), *, profiles=()):
     class Origin(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             pass
@@ -849,6 +867,10 @@ def verify_reboot_routing(snapshot, roles, denied_uris=()):
                 for uri, role in zip(denied_uris, roles):
                     with client(uri, role) as curl:
                         assert run(*curl[:-1], 'http://allowed-route.lite.example:18081/', check=False).returncode != 0
+                for profile in profiles:
+                    role = 'XHTTP' if profile['outbounds'][0]['streamSettings']['network'] == 'xhttp' else 'REALITY'
+                    with imported_client(XRAY, imported_xray_profile(profile), 10808) as curl:
+                        assert run(*curl, scenario=f'{role} saved Xray JSON traffic').stdout == b'ok'
             finally:
                 server.shutdown()
                 worker.join()
@@ -1107,9 +1129,11 @@ def verify(profile, sha, mode, reboot):
         tls(state[role]['domain'], h2=role == 'xhttp')
     snapshot = Path('/root/lite/state-after-check.json')
     if reboot:
-        verify_xray_version(expected_xray_version())
-        verify_saved_subscriptions(snapshot, state, roles)
-        verify_reboot_routing(snapshot, roles)
+        expected = expected_xray_version()
+        verify_xray_version(expected)
+        profiles = verify_saved_subscriptions(snapshot, state, roles)
+        verify_reboot_routing(snapshot, roles, profiles=profiles)
+        print(f'Reboot Xray {expected} and saved connections: PASS', flush=True)
         return
     if profile == 'both':
         verify_apt_mask_rollback()
@@ -1128,6 +1152,9 @@ def verify(profile, sha, mode, reboot):
         json.dump({'state': state, 'uris': uris, 'urls': urls,
                    'payloads': [base64.b64encode(payload).decode() for payload in data]}, output)
     transports(uris, roles, profiles, clash, state, urls)
+    expected = expected_xray_version()
+    verify_xray_version(expected)
+    print(f'Installed Xray {expected} and transports: PASS', flush=True)
     pid = run('systemctl', 'show', '-p', 'MainPID', '--value', UNIT).stdout.strip().decode()
     run('systemctl', 'kill', '--kill-who=main', '--signal=SIGKILL', UNIT)
     for _ in range(60):
@@ -1166,7 +1193,7 @@ def verify(profile, sha, mode, reboot):
     assert run('systemctl', 'show', '-p', 'InvocationID', '--value', UNIT).stdout == invocation
 
 
-if __name__ == '__main__':
+def main():
     if sys.argv[1] == 'seed':
         seed()
     elif sys.argv[1] == 'update':
@@ -1180,8 +1207,12 @@ if __name__ == '__main__':
     elif sys.argv[1] == 'damage-backup':
         damage_backup(sys.argv[2])
     else:
-        try:
-            verify(sys.argv[2], sys.argv[3], sys.argv[4], reboot=sys.argv[1] == 'reboot')
-        except ProbeFailure as error:
-            print(f'LITE probe failure: scenario={error.scenario} line={error.line} exit={error.code}', file=sys.stderr)
-            sys.exit(1)
+        verify(sys.argv[2], sys.argv[3], sys.argv[4], reboot=sys.argv[1] == 'reboot')
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except ProbeFailure as error:
+        print(f'LITE probe failure: scenario={error.scenario} line={error.line} exit={error.code}', file=sys.stderr)
+        sys.exit(1)

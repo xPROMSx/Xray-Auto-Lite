@@ -50,12 +50,13 @@ def links(state, client):
 
 def xray_profile(spec):
     q = spec["query"]
-    user = {"id": spec["uuid"], "encryption": q["encryption"]}
+    settings = {"address": spec["host"], "port": spec["port"],
+                "id": spec["uuid"], "encryption": q["encryption"]}
     stream = {"network": q["type"], "security": q["security"]}
     security = {"serverName": q["sni"], "fingerprint": q["fp"]}
 
     if q["security"] == "reality":
-        user["flow"] = q["flow"]
+        settings["flow"] = q["flow"]
         stream["realitySettings"] = {
             **security,
             "password": q["pbk"],
@@ -94,13 +95,7 @@ def xray_profile(spec):
                 "tag": "proxy",
                 "protocol": "vless",
                 "streamSettings": stream,
-                "settings": {
-                    "vnext": [{
-                        "address": spec["host"],
-                        "port": spec["port"],
-                        "users": [user],
-                    }]
-                },
+                "settings": settings,
             },
             {"tag": "direct", "protocol": "freedom"},
             {"tag": "block", "protocol": "blackhole"},
