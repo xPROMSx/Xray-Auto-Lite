@@ -20,10 +20,11 @@
 
 [📣 Telegram](https://t.me/promsdev) · [📦 Releases](https://github.com/xPROMSx/Xray-Auto-Lite/releases) · [🐛 Issues](https://github.com/xPROMSx/Xray-Auto-Lite/issues)
 
-<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/">
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/en/premium/#demo">
   <picture>
-    <source media="(max-width: 680px)" srcset="docs-site/assets/readme/premium-en-mobile.svg">
-    <img src="docs-site/assets/readme/premium-en.svg" width="900" alt="Explore VPS PREMIUM MANAGER">
+    <source media="(max-width: 680px)" srcset="docs-site/assets/readme/vpm-en-dark-mobile.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs-site/assets/readme/vpm-en-light.png" />
+    <img src="docs-site/assets/readme/vpm-en-dark.png" width="900" alt="Try the VPS PREMIUM MANAGER demo in your browser">
   </picture>
 </a>
 
@@ -212,7 +213,7 @@ If you see two-letter country codes (`FI`, `DE`, `US`) instead of flags when ope
 
 ## 💎 VPS PREMIUM MANAGER
 
-Manage your VPS from one menu. VPS PREMIUM MANAGER brings together 3X-UI AUTO NGINX, XRAY AUTO LITE, and Telegram Web Proxy Manager.
+Manage your VPS from one menu. Choose 3X-UI with a web panel or XRAY without one. Add Telegram Proxy and AdGuard Home to either setup or install them separately.
 
 - Exclusive Premium features
 - Early access to major updates
