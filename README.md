@@ -20,10 +20,11 @@
 
 [📣 Telegram-канал](https://t.me/promsdev) · [📦 Релизы](https://github.com/xPROMSx/Xray-Auto-Lite/releases) · [🐛 Обратная связь](https://github.com/xPROMSx/Xray-Auto-Lite/issues)
 
-<a href="https://xpromsx.github.io/3x-ui-auto-nginx/premium/">
+<a href="https://xpromsx.github.io/3x-ui-auto-nginx/premium/#demo">
   <picture>
-    <source media="(max-width: 680px)" srcset="docs-site/assets/readme/premium-ru-mobile.svg">
-    <img src="docs-site/assets/readme/premium-ru.svg" width="900" alt="Подробнее о VPS PREMIUM MANAGER">
+    <source media="(max-width: 680px)" srcset="docs-site/assets/readme/vpm-ru-dark-mobile.png" />
+    <source media="(prefers-color-scheme: light)" srcset="docs-site/assets/readme/vpm-ru-light.png" />
+    <img src="docs-site/assets/readme/vpm-ru-dark.png" width="900" alt="Открыть демо VPS PREMIUM MANAGER в браузере">
   </picture>
 </a>
 
@@ -211,7 +212,7 @@ XRAY AUTO LITE разрабатывается [xPROMSx](https://github.com/xPROM
 
 ## 💎 VPS PREMIUM MANAGER
 
-Управляй VPS из одного меню. VPS PREMIUM MANAGER объединяет 3X-UI AUTO NGINX, XRAY AUTO LITE и Telegram Web Proxy Manager.
+Управляй VPS из одного меню. Выбери 3X-UI с веб-панелью или XRAY без неё. Telegram Proxy и AdGuard Home можно добавить к любому из них или установить отдельно.
 
 - Эксклюзивные возможности Premium
 - Ранний доступ к крупным обновлениям
